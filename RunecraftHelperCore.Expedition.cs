@@ -77,9 +77,9 @@ namespace RunecraftHelper
         // scanned with the fingerprint above -- which needs no prior successful resolve, unlike the old
         // vtable-matched scan (that could only run AFTER a resolve had already captured a vtable, so on a
         // patch day it never ran at all). The window is deliberately wide: this slot has now moved twice.
-        private static readonly int[] ServerDataExpCtrlOffsets = { 0x2598, 0x2618 };
+        private static readonly int[] ServerDataExpCtrlOffsets = { 0x2730, 0x2598, 0x2618 }; // 1.0: 0x2598 -> 0x2730 (+0x198)
         private const int ServerDataScanStart = 0x2400;     // drift-recovery scan window
-        private const int ServerDataScanEnd = 0x2700;
+        private const int ServerDataScanEnd = 0x2800;       // 1.0: widened so 0x2730 is inside the window
 
         // Map/zone modifiers: the AreaInstance exposes its active mods as a std::vector<{ i32 StatsKey; i32 Value }>
         // at +0x158 (begin) / +0x160 (end) — locale-free, Value = signed integer percent (RE 2026-07-03, obsidian
@@ -105,10 +105,10 @@ namespace RunecraftHelper
         // Verified live in Stagnant Basin: the triple sits at +0x150/+0x158/+0x160 spanning 0x110 = 34
         // {i32 statId, i32 value} pairs, and it contains 13471 = 35 -- the +35% explosive radius this
         // very map advertises.
-        private const int AreaMapModsVecOffset = 0x158;  // 2026-11-07 patch: 0x150 -> 0x158 (early region +8), verified live
+        private const int AreaMapModsVecOffset = 0x168;  // 1.0: 0x158 -> 0x168 (MapMods_ReadAreaMapMods).  // 2026-11-07 patch: 0x150 -> 0x158 (early region +8), verified live
 
         // row 13470 map_expedition_explosion_radius_+% (+1). Confirmed live: 35 on a +35% zone.
-        private const int StatMapExpeditionExplosiveRadiusPct = 13471;
+        private const int StatMapExpeditionExplosiveRadiusPct = 13234; // 1.0 (was 13471): map_expedition_explosion_radius_+%
 
         // row 13685 map_expedition_maximum_placement_distance_+% (+1). This was 13685 -- the dumped row, WITHOUT
         // the +1 -- so the mod was never once applied on this build, while the radius beside it worked because
@@ -117,7 +117,7 @@ namespace RunecraftHelper
         // vector holds 13686 = 30 and no radius key at all, i.e. that zone's only Expedition mod is placement.
         // Beware 13686 at face value: the dump calls that row map_expedition_number_of_monster_markers_+%, which
         // is exactly the trap the +1 rule above exists to avoid.
-        private const int StatMapExpeditionPlacementRangePct = 13686;
+        private const int StatMapExpeditionPlacementRangePct = 13448; // 1.0 (was 13686): map_expedition_maximum_placement_distance_+%
 
         private const string ExpDetonatorPath = "Metadata/MiscellaneousObjects/Expedition/ExpeditionDetonator";
         private const string ExpExplosivePath = "Metadata/MiscellaneousObjects/Expedition/ExpeditionExplosive";

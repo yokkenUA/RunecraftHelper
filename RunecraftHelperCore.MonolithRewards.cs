@@ -69,7 +69,7 @@ namespace RunecraftHelper
         // 104 bytes (dump logs "Expedition2Runes ROWLEN 104!=schema 108"); the in-memory rune table
         // mirrors the .dat layout, so the live stride is now 0x68. Re-verified live: (rowPtr−tableBase)
         // = 0x9C0 = 24 × 0x68 exactly (0x6c would be misaligned).
-        private const int ExpeditionRuneStride = 0x68;
+        private const int ExpeditionRuneStride = 0x7C; // 1.0: 0x68 -> 0x7C (Expedition2Runes getRowByIndex; dat dump rowlen 124, still 34 rows)
         private const int RuneCount = 34;                  // Expedition2Runes rows 0..33
 
         // All 34 rune names, index-aligned with Expedition2Runes rows (fallback for runeNames, and the
@@ -141,7 +141,7 @@ namespace RunecraftHelper
         // Live: an Expedition logbook area holds exactly one entry, 54 — the tag the logbook recipe
         // requires. NB this sits in AreaInstance’s early region, the one that took -8 in 0.5.5, so
         // re-derive it rather than shifting it blindly on the next patch.
-        private const int AreaContentTagsVecOffset = 0x100;  // 2026-11-07 patch: 0xF8 -> 0x100 (early region +8), verified live
+        private const int AreaContentTagsVecOffset = 0x110;  // 1.0: 0x100 -> 0x110.  // 2026-11-07 patch: 0xF8 -> 0x100 (early region +8), verified live
 
         private readonly HashSet<int> areaContentTags = new();
         private string areaContentTagsHash = string.Empty;   // area hash the set was read for

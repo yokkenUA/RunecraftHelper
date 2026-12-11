@@ -138,7 +138,7 @@ namespace RunecraftHelper
         // in-module vtable at +0x00, path string at +0x08, {begin,end} rows-vector pointer at +0x28.
         private const int TableRowsVectorOffset = 0x28;    // table object → ptr to {begin,end} rows vector
         private const int DatPathOffset = 0x08;            // dat-file handle/table object → path string ptr
-        private const int BaseItemTypeStride = 0x168;
+        private const int BaseItemTypeStride = 0x16D; // 1.0: 0x168 -> 0x16D (dat rowlen 365)
         private const int BaseItemTypeIdOffset = 0x00;     // → meta-path "Metadata/Items/.../<Id>"
         private const int BaseItemTypeNameOffset = 0x20;   // → localized display-name buffer
         private const int BaseItemTypeArtOffset = 0x78;    // → sub-object; +0x08 → ".dds" art path
@@ -158,7 +158,7 @@ namespace RunecraftHelper
         // 0x319300DD5A0 here, differing by 0x57F = exactly 7 x 0xC9 (the HF9 recipe stride), and
         // the second decodes as a real row -- count 7, size 7, band 1..100, Id "7SlotCelestialAlloy1",
         // matching the panel label "Celestial Alloy".
-        private const int RecipeRowBackPtrOffset = 0x528;
+        private const int RecipeRowBackPtrOffset = 0x530; // 1.0: 0x528 -> 0x530 (Expedition2_SetRowRunesEmpowered)
         // Expedition2Recipes_Row → reward BaseItemType* (null = "random currency" / no fixed item).
         private const int RecipeRewardItemOffset = 0x2c;
         // Expedition2Recipes_Row → level band (i32 MinLevelReq / i32 MaxLevelReq).
