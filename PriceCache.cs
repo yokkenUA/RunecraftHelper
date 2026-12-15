@@ -24,7 +24,10 @@ namespace RunecraftHelper
     public sealed class PriceCache
     {
         private static readonly string[] OverviewTypes =
-            { "Currency", "UncutGems", "Runes", "Idols", "Verisium", "Expedition" };
+            { "Currency", "UncutGems", "Runes", "Idols", "Verisium", "Expedition",
+              // 1.0: the Expedition Sagas (Olroth's/Vorana's/Uhtred's/Medved's — Logbook recipe
+              // rewards) are listed under the Ritual (omens) overview, not Expedition.
+              "Ritual" };
 
         private static readonly HttpClient http = CreateHttpClient();
 

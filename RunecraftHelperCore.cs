@@ -1523,14 +1523,17 @@ namespace RunecraftHelper
                 return false;
             }
 
-            if (UiElementBaseFuncs.ShouldModifyPos(el.Flags))
+            bool modifyPos = UiElementBaseFuncs.ShouldModifyPos(el.Flags);
+            if (modifyPos)
                 parentPos += new Vector2(parent.PositionModifier.X, parent.PositionModifier.Y);
 
             // Scroll: the recipes list is a fixed-size mask (the resolved viewport) whose content child
-            // is translated by a scroll offset at +0x120 — NOT by RelativePosition/PositionModifier
-            // (verified live, docs/re-findings.md §3). Add it ONLY for the viewport's direct content
-            // child; without it every row sits at its unscrolled position and prices freeze on scroll.
-            if (el.ParentPtr == this.resolvedViewport)
+            // is translated by the viewport's scroll offset — which IS its PositionModifier (+0x108).
+            // 1.0: the content child carries flag bit 0x400, so the line above already applied it;
+            // adding viewportScrollOffset again DOUBLED the scroll and slid prices onto the wrong rows
+            // (live: content flags 0x542EF1, scroll -2198 unscaled = GH's single-applied position).
+            // Fall back to the explicit add only when the flag is absent (older builds).
+            if (el.ParentPtr == this.resolvedViewport && !modifyPos)
                 parentPos += this.viewportScrollOffset;
 
             if (parent.ScaleIndex == el.ScaleIndex &&
