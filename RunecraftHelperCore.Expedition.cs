@@ -47,7 +47,7 @@ namespace RunecraftHelper
         //
         //   sub = [controller + 0x1E0]           (0x70 bytes, its own vtable)
         //   sub + 0x40  std::vector<GridPoint>   placed charges, element = {int32 x, int32 y}
-        //   sub + 0x58  (1023, 724)              constant, looks like grid bounds
+        //   sub + 0x58  {int32 x, int32 y}       this state's DETONATOR grid cell (one state per detonator)
         //   sub + 0x60  {int32 x, int32 y}       last placed position (mirrors the vector's tail)
         //   sub + 0x68  u8                       TOTAL charges for the map (the MAX, not the remainder)
         //
@@ -424,7 +424,23 @@ namespace RunecraftHelper
         private bool expHasDetonator;
         private bool expDetonatorActivated;  // detonator StateMachine "activated" != 0 ⇒ dig started, plan is locked in
         private Vector2 expDetonatorPos;
-        private int expTotalCharges;        // placement state +0x68 (max charges for the map)
+
+        // A map can roll MORE THAN ONE expedition encounter, each with its own detonator, monoliths and flags
+        // (live: MapWharf, two encounters ~1100 grid apart). The fields above describe ONE encounter -- the ACTIVE
+        // one (ExpSelectActiveDetonator). Every detonator seen this area is kept here, sticky, with its own
+        // "activated" flag, so finishing the first encounter does not hide the planner for the second, and
+        // targets are routed only from the detonator they belong to (nearest detonator, ExpOwnedByActive).
+        private sealed class ExpDetonatorSeen
+        {
+            public Vector2 Pos;
+            public StdTuple3D<float> World;
+            public bool Activated;
+        }
+
+        private readonly Dictionary<uint, ExpDetonatorSeen> expDetonators = new();
+        private uint expActiveDetonatorId;
+        private const float ExpDetonatorSwitchMargin = 50f;  // grid; hysteresis before re-picking the nearest
+        private int expTotalCharges;       // placement state +0x68 (max charges for the map)
         private int expPlacedFromCtrl;      // placement state +0x40 placed-vector count
         private int expPlacedFromEntities;  // distinct ExpeditionExplosive entity ids seen this area (accumulated)
         private readonly HashSet<uint> expPlacedIds = new();  // every placed-charge id seen — accumulates, so the
@@ -727,6 +743,9 @@ namespace RunecraftHelper
             // least MinMarkers secondary markers in one blast — so spare charges go to dense marker clusters, not
             // single trash markers. Grand keeps this OFF (MarkerCoverageMode=false ⇒ identical to the old behaviour).
             public bool MarkerCoverageMode;
+            // Drop targets the chain cannot reach (ExpWithinReach). Set ONLY for a CONFIRMED normal expedition
+            // (ExpCurrentIsNormal: total read from controller/HUD, not a Logbook area, under the Grand threshold).
+            public bool ReachCutoff;
             public int MinMarkers = 2;
 
             // Blocked path-blockers ("gates") snapshotted for the planner. A blocked blocker is a TRUE WALL in
@@ -887,6 +906,8 @@ namespace RunecraftHelper
                 this.expTargetCache.Clear();
                 this.expHasDetonator = false;
                 this.expDetonatorActivated = false;
+                this.expDetonators.Clear();
+                this.expActiveDetonatorId = 0;
                 this.expRoute.Clear();
                 this.expSpinePts.Clear();
                 this.expSpineZs.Clear();
@@ -990,21 +1011,26 @@ namespace RunecraftHelper
 
                 if (path.Equals(ExpDetonatorPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    this.expHasDetonator = true;
-                    this.expDetonatorPos = pos;
-                    this.expDetonatorWorld = world;
+                    if (!this.expDetonators.TryGetValue(e.Id, out var det))
+                    {
+                        det = new ExpDetonatorSeen();
+                        this.expDetonators[e.Id] = det;
+                    }
+
+                    det.Pos = pos;
+                    det.World = world;
                     // Once the player presses the detonator the dig begins and the plan can't change. The
                     // detonator's StateMachine "activated" state flips 0→1 on the press (live-verified 0.5.4HF3:
                     // [activated,light_colour,3rd] = [0,0,0] idle → [0,1,0] with a charge placed → [1,2,1] after
                     // detonation — so ONLY "activated" is the dig-started flag; "light_colour" toggles on mere
                     // placement). We read it RAW by name (StateMachineNamedStateValue), NOT via GameHelper's
                     // StateMachine.States: GH refreshes that component on a slow tier for static terrain objects,
-                    // so its cache stayed stale. Sticky for the area (never un-set; "activated" holds for the dig).
-                    if (!this.expDetonatorActivated &&
+                    // so its cache stayed stale. Sticky per detonator (never un-set; "activated" holds for the dig).
+                    if (!det.Activated &&
                         e.TryGetComponent<StateMachine>(out var detSm) &&
                         this.StateMachineNamedStateValue(detSm.Address, "activated") != 0)
                     {
-                        this.expDetonatorActivated = true;
+                        det.Activated = true;
                     }
 
                     others.Add((ExpKind.Detonator, pos, world, "detonator", 0));
@@ -1013,9 +1039,8 @@ namespace RunecraftHelper
 
                 if (path.Equals(ExpExplosivePath, StringComparison.OrdinalIgnoreCase))
                 {
-                    // Accumulate the id (placed charges don't move/despawn mid-dig) so the count survives walking
-                    // away from earlier charges AND grows when you place a new one far from the rest.
-                    this.expPlacedIds.Add(e.Id);
+                    // Ids are accumulated into expPlacedIds after the loop, once the active encounter is known --
+                    // only this encounter's charges count (see ExpSelectActiveDetonator).
                     charges.Add((pos, world, e.Id));
                     continue;
                 }
@@ -1120,7 +1145,14 @@ namespace RunecraftHelper
                 }
             }
 
-            // Placed count = distinct charge ids accumulated this area (NOT just those awake this scan).
+            // Pick the encounter to plan (several per map are possible), then keep only ITS charges. Accumulate
+            // the ids (placed charges don't move/despawn mid-dig) so the count survives walking away from earlier
+            // charges AND grows when you place a new one far from the rest.
+            this.ExpSelectActiveDetonator(area, charges);
+            charges.RemoveAll(c => !this.ExpOwnedByActive(c.Pos));
+            foreach (var c in charges) this.expPlacedIds.Add(c.Id);
+
+            // Placed count = distinct charge ids accumulated this encounter (NOT just those awake this scan).
             this.expPlacedFromEntities = this.expPlacedIds.Count;
 
             // Walkable context (snapshot once per scan) for the A* distances.
@@ -1229,6 +1261,103 @@ namespace RunecraftHelper
             this.expPlacedMax = this.expCtrlResolved ? rawPlaced : Math.Max(this.expPlacedMax, rawPlaced);
 
             this.expScanStatus = canWalk ? $"{this.expItems.Count} items" : $"{this.expItems.Count} items (no walkable grid)";
+        }
+
+        // Choose which expedition encounter the planner works on when the map has several detonators.
+        //   - The current one stays while it is unpressed and has charges placed (mid-placement; never yank it).
+        //   - Otherwise the unpressed detonator nearest the player wins, with a hysteresis margin so standing
+        //     half-way between two encounters doesn't flip the plan every scan.
+        //   - All pressed ⇒ the nearest pressed one stays active, which keeps the planner hidden (as before).
+        // A change of encounter drops everything that belonged to the previous one (route, placed-charge ids, the
+        // monotonic counters) -- they are per-encounter, not per-area.
+        private void ExpSelectActiveDetonator(AreaInstance area, List<(Vector2 Pos, StdTuple3D<float> World, uint Id)> charges)
+        {
+            if (this.expDetonators.Count == 0)
+            {
+                this.expHasDetonator = false;
+                this.expDetonatorActivated = false;
+                return;
+            }
+
+            Vector2? player = null;
+            if (area.Player != null && area.Player.TryGetComponent<Render>(out var pr))
+                player = new Vector2(pr.GridPosition.X, pr.GridPosition.Y);
+
+            this.expDetonators.TryGetValue(this.expActiveDetonatorId, out var cur);
+            bool curLive = cur != null && !cur.Activated;
+            uint pick = this.expActiveDetonatorId;
+
+            if (!(curLive && this.expPlacedIds.Count > 0))
+            {
+                bool anyLive = false;
+                foreach (var d in this.expDetonators.Values) if (!d.Activated) { anyLive = true; break; }
+
+                uint best = 0;
+                float bestDist = float.MaxValue;
+                foreach (var kv in this.expDetonators)
+                {
+                    if (anyLive && kv.Value.Activated) continue;
+                    float dd = player.HasValue ? Vector2.Distance(player.Value, kv.Value.Pos) : 0f;
+                    if (best == 0 || dd < bestDist) { best = kv.Key; bestDist = dd; }
+                }
+
+                if (cur == null || (anyLive && !curLive))
+                    pick = best;
+                else if (best != pick && player.HasValue &&
+                         bestDist + ExpDetonatorSwitchMargin < Vector2.Distance(player.Value, cur.Pos))
+                    pick = best;
+            }
+
+            if (pick != this.expActiveDetonatorId)
+            {
+                bool hadOne = this.expActiveDetonatorId != 0;
+                this.expActiveDetonatorId = pick;
+                if (hadOne)
+                {
+                    this.expRoute.Clear();
+                    this.expSpinePts.Clear();
+                    this.expSpineZs.Clear();
+                    this.expSpineAnchorIdx.Clear();
+                    this.expRouteFingerprint = string.Empty;
+                    this.expPlacedMax = 0;
+                    this.expHudTotal = 0;
+                    this.expHudRemaining = 0;
+                    this.expPlacedIds.Clear();
+                    lock (this.expResultLock) { this.expPendingResult = null; }
+                    this.expComputing = false;
+                }
+            }
+
+            var act = this.expDetonators[this.expActiveDetonatorId];
+            this.expHasDetonator = true;
+            this.expDetonatorPos = act.Pos;
+            this.expDetonatorWorld = act.World;
+            this.expDetonatorActivated = act.Activated;
+        }
+
+        // Does a point belong to the active encounter? = no other known detonator is nearer to it. With a single
+        // detonator (the usual map, and the offline sim, which knows none) everything belongs.
+        private bool ExpOwnedByActive(Vector2 p)
+        {
+            if (this.expDetonators.Count < 2) return true;
+            float own = Vector2.Distance(this.expDetonatorPos, p);
+            foreach (var kv in this.expDetonators)
+                if (kv.Key != this.expActiveDetonatorId && Vector2.Distance(kv.Value.Pos, p) < own)
+                    return false;
+            return true;
+        }
+
+        // Can the chain reach this point at all? Each charge sits at most EffDist (straight line) from the previous
+        // node, the first one from the detonator, so nothing farther than Budget·EffDist + blast radius can ever be
+        // blasted. Catches the OTHER encounter's monoliths before its own detonator streams in (they load from much
+        // farther away than the detonator does -- live: 3 monoliths seen ~1100 grid away, their detonator not).
+        // CONFIRMED normal expedition only (inp.ReachCutoff = ExpCurrentIsNormal): Grand has one detonator, many far
+        // monoliths and 15+ charges, and before the controller/HUD confirms the total, the budget -- and with it
+        // the Grand/Normal guess -- is a fallback; cutting on that would drop real Grand targets.
+        private static bool ExpWithinReach(ExpRouteInputs inp, Vector2 p)
+        {
+            if (!inp.ReachCutoff || !inp.HasDetonator || inp.Budget <= 0) return true;
+            return Vector2.Distance(inp.DetonatorPos, p) <= inp.Budget * inp.EffDist + inp.EffRadius;
         }
 
         // Auto-detect this map's Expedition modifiers from the AreaInstance map-mods vector and feed them into the
@@ -1555,15 +1684,44 @@ namespace RunecraftHelper
         }
 
         // Resolve the placement-state sub-object that carries both counts (see the offsets above). The
-        // container at controller+0x1E0 is {begin,end,cap}; begin is the single element we want.
+        // container at controller+0x1E0 is {begin,end,cap} of INLINE 0x70-byte states -- ONE PER DETONATOR.
+        // A map with two expedition encounters has two (live 1.0, MapWharf: span 0xE0), and the game's HUD
+        // then shows two counters. Each state carries its detonator's grid cell at +0x58 (what the old note
+        // took for "grid bounds"): element 0 = (864,639) = detonator 447 with 5 placed, element 1 =
+        // (1955,724) = detonator 1262 with 0. Pick the one whose cell matches the ACTIVE detonator; taking
+        // element 0 blindly made the second encounter read "5 of 5 placed" ⇒ "route complete".
+        private const int ExpPlacementStateStride = 0x70;
+        private const int ExpPlacementDetonatorCellOffset = 0x58;   // {i32 x, i32 y} detonator grid cell
+
         private bool TryGetExpPlacementState(IntPtr c, out IntPtr state)
         {
             state = IntPtr.Zero;
             if (c == IntPtr.Zero) return false;
-            var s = this.ReadPtr(c + ExpCtrlPlacementStateOffset);
-            if (s == IntPtr.Zero) return false;
-            if (this.ReadPtr(s) == IntPtr.Zero) return false;   // must have a vtable
-            state = s;
+            var begin = this.ReadPtr(c + ExpCtrlPlacementStateOffset);
+            if (begin == IntPtr.Zero) return false;
+            if (this.ReadPtr(begin) == IntPtr.Zero) return false;   // must have a vtable
+            state = begin;
+
+            var end = this.ReadPtr(c + ExpCtrlPlacementStateOffset + 8);
+            long span = end.ToInt64() - begin.ToInt64();
+            if (!this.expHasDetonator || span <= ExpPlacementStateStride || span % ExpPlacementStateStride != 0 ||
+                span > ExpPlacementStateStride * 16)
+                return true;
+
+            int n = (int)(span / ExpPlacementStateStride);
+            for (int i = 0; i < n; i++)
+            {
+                var s = begin + (i * ExpPlacementStateStride);
+                if (!this.TryReadI32(s + ExpPlacementDetonatorCellOffset, out var x) ||
+                    !this.TryReadI32(s + ExpPlacementDetonatorCellOffset + 4, out var y))
+                    continue;
+                if (Math.Abs(x - this.expDetonatorPos.X) <= 3f && Math.Abs(y - this.expDetonatorPos.Y) <= 3f)
+                {
+                    state = s;
+                    break;
+                }
+            }
+
             return true;
         }
 
@@ -1688,7 +1846,10 @@ namespace RunecraftHelper
             ImGui.Separator();
 
             if (this.expHasDetonator)
-                ImGui.Text($"Detonator: ({this.expDetonatorPos.X:F0}, {this.expDetonatorPos.Y:F0})");
+                ImGui.Text($"Detonator: ({this.expDetonatorPos.X:F0}, {this.expDetonatorPos.Y:F0})" +
+                           (this.expDetonators.Count > 1
+                               ? $"  ·  active id {this.expActiveDetonatorId} of {this.expDetonators.Count} on the map"
+                               : string.Empty));
             else
                 ImGui.TextDisabled("Detonator: not found");
 
@@ -2073,6 +2234,7 @@ namespace RunecraftHelper
             var relicSet = new List<string>();
             foreach (var t in this.expTargetCache.Values)
             {
+                if (!this.ExpOwnedByActive(t.Pos)) continue;   // another encounter's targets never move this plan
                 if (t.Kind == ExpKind.Monolith) { monoN++; monoSum += t.Value; }
                 else if (t.Kind == ExpKind.Marker && !string.IsNullOrEmpty(t.Info))
                 {
@@ -2160,6 +2322,7 @@ namespace RunecraftHelper
                 // Normal maps drive the route off monoliths and only spend SPARE charges on dense marker clusters;
                 // Grand stays on the old "every weighted target is a route driver" behaviour (frozen).
                 MarkerCoverageMode = !ExpIsGrand(this.expHasDetonator ? this.ExpEffectiveTotal() : 0),
+                ReachCutoff = this.ExpCurrentIsNormal(),
                 // Normal Expedition: always treat as 1 (any covered marker earns the spare charge) — the
                 // density knob is a Grand-only control and hidden in the UI on normal maps. Grand uses the slider.
                 MinMarkers = ExpIsGrand(this.expHasDetonator ? this.ExpEffectiveTotal() : 0)
@@ -2222,7 +2385,7 @@ namespace RunecraftHelper
                 bool hasLogbookFlag = false;
                 foreach (var t in this.expTargetCache.Values)
                 {
-                    if (t.Kind != ExpKind.Marker) continue;
+                    if (t.Kind != ExpKind.Marker || !this.ExpOwnedByActive(t.Pos)) continue;
                     this.ExpMarkerTierWeight(ExpMarkerPoleOffset(t), markerBaseline, out string tier);
                     if (tier == "logbook") { hasLogbookFlag = true; break; }
                 }
@@ -2259,8 +2422,13 @@ namespace RunecraftHelper
             var s = this.Settings;
             var monoIdx = new List<int>();   // positions of the monolith targets, for the rune fallback below
             bool anyWorthTheWalk = false;    // did ANY monolith clear the VALUE gate (not the size one)?
+            int foreignSkipped = 0, outOfReach = 0;
             foreach (var t in this.expTargetCache.Values)
             {
+                // Another encounter's target (several expeditions per map): never route the chain to it.
+                if (!this.ExpOwnedByActive(t.Pos)) { foreignSkipped++; continue; }
+                if (!ExpWithinReach(inp, t.Pos)) { outOfReach++; continue; }
+
                 double w = 0;
                 bool primary = false;
                 if (t.Kind == ExpKind.Monolith)
@@ -2345,6 +2513,11 @@ namespace RunecraftHelper
                 inp.TRuneId.Add(t.RuneId);
                 inp.TReward.Add(t.Kind == ExpKind.Monolith ? t.Reward : w);
             }
+
+            if (foreignSkipped > 0 || outOfReach > 0)
+                ExpLog(inp, $"[encounter] {this.expDetonators.Count} detonator(s) on the map; skipped " +
+                            $"{foreignSkipped} target(s) of another encounter, {outOfReach} beyond chain reach " +
+                            $"({inp.Budget}×{inp.EffDist:F0}+{inp.EffRadius:F0})");
 
             // FALLBACK 1 -- no recipe clears the price bar. The player set "min ex" to say which recipes are
             // worth a detour; a map where none qualify is not a map worth skipping, because the monoliths still
