@@ -37,6 +37,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Manifest for the GameHelper plugin updater (version = release tag = assembly version, repository, GH range). -->
+    <None Update="plugin.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <!-- Recipe data built by build_recipes_json.py from game_dat/. Bundled with the plugin. -->
     <Content Include="expedition2_recipes.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -59,7 +63,7 @@
   </ItemGroup>
 
   <Target Name="CopyFiles" AfterTargets="Build">
-    <Copy SourceFiles="$(OutDir)$(TargetName)$(TargetExt);$(OutDir)$(TargetName).pdb;$(OutDir)expedition2_recipes.json;$(OutDir)relic_mods_en.json;" DestinationFolder="..\..\GameHelper\$(OutDir)Plugins\$(ProjectName)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(OutDir)$(TargetName)$(TargetExt);$(OutDir)$(TargetName).pdb;$(OutDir)expedition2_recipes.json;$(OutDir)relic_mods_en.json;$(OutDir)plugin.json;" DestinationFolder="..\..\GameHelper\$(OutDir)Plugins\$(ProjectName)" SkipUnchangedFiles="true" />
     <ItemGroup>
       <RewardIconFiles Include="$(OutDir)icons\**\*.png" />
       <LocalizationFiles Include="$(OutDir)Localization\**\*.json" />
