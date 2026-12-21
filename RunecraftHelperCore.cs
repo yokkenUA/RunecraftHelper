@@ -239,6 +239,19 @@ namespace RunecraftHelper
                                 ?? new RunecraftHelperSettings();
             }
 
+            // One-off: the planner window's "Monolith min (ex)" became the single minimum-value setting.
+            // Carry a set route gate over (the old "hide rewards under" only filtered the retired window).
+            if (this.Settings.ExpMonolithMinEx > 0f)
+            {
+                if (this.Settings.MonolithRewardsMinExalted <= 0f)
+                    this.Settings.MonolithRewardsMinExalted = this.Settings.ExpMonolithMinEx;
+                this.Settings.ExpMonolithMinEx = 0f;
+            }
+
+            // The "Runes + Monoliths" strategy (2) was retired; a saved one falls back to Monoliths.
+            if (!Enum.IsDefined(typeof(ExpStrategy), this.Settings.ExpStrategy))
+                this.Settings.ExpStrategy = ExpStrategy.Monoliths;
+
             // League list first: the price fetch below needs a league name that still exists, and the
             // settings combo should have content on the very first frame.
             if (!NinjaLeagues.TryLoadFromDisk(this.LeagueCachePathname, NinjaLeagues.DefaultTtlHours))
@@ -322,72 +335,44 @@ namespace RunecraftHelper
             {
                 ImGui.Spacing();
 
-                ImGui.TextDisabled(this.L("mono.map_value_hint", "Paints each monolith's best value (ex) on the large-map overlay"));
-                ImGui.Checkbox(this.L("mono.draw_on_map", "Draw value on map overlay"), ref this.Settings.DrawMonolithValueOnMap);
-                if (this.Settings.DrawMonolithValueOnMap)
-                {
-                    ImGui.Indent();
-                    ImGui.Checkbox(this.L("mono.show_holes_on_map", "Show socket count"), ref this.Settings.ShowHoleCountOnMap);
-                    ImGui.TextDisabled(this.L("mono.show_holes_hint", "Prefixes the label with the socket count: \"[5] 49 ex\""));
-                    ImGui.Spacing();
-                    ImGui.Checkbox(this.L("mono.chosen_rune_on_map", "Name the committed rune"),
-                                   ref this.Settings.ShowChosenRuneOnMap);
-                    ImGui.TextDisabled(this.L("mono.chosen_rune_hint",
-                        "A monolith whose chosen recipe is not its best-paying one was taken for the rune,\n" +
-                        "so the label names that rune instead of a price that undersells it: \"[5] Opulent\".\n" +
-                        "A monolith sealed by a currency reroll shows both, since neither can change any\n" +
-                        "more and its recipe was force-picked at random: \"[5] 49 ex | Opulent\"."));
-                    ImGui.Unindent();
-                }
+                // The map label (socket count, best price, committed rune) and the glow-rune row are fixed
+                // in code now; only the price controls and the thresholds are settings.
+                int colorMode = (int)this.Settings.ColorMode;
+                // Combo items are null-separated for ImGui; keep the \0 joins in C# and localize each item on
+                // its own key (avoids fragile \0 escapes inside the JSON dictionaries).
+                string priceItems = this.L("mono.price_off", "Off") + "\0" +
+                                    this.L("mono.price_relative", "Relative (vs. median on screen)") + "\0" +
+                                    this.L("mono.price_absolute", "Absolute (Exalted thresholds)") + "\0";
+                if (ImGui.Combo(this.L("mono.price_color", "Price color"), ref colorMode, priceItems))
+                    this.Settings.ColorMode = (RewardColorMode)colorMode;
+
+                ImGui.SliderFloat(this.L("mono.price_x", "Price X offset"), ref this.Settings.OverlayXOffset, -400f, 400f, "%.0f px");
+
+                int currency = (int)this.Settings.DisplayCurrency;
+                string currencyItems = this.L("mono.currency_exalted", "Exalted Orb") + "\0" +
+                                       this.L("mono.currency_chaos", "Chaos Orb") + "\0" +
+                                       this.L("mono.currency_divine", "Divine Orb") + "\0";
+                if (ImGui.Combo(this.L("mono.price_currency", "Price currency"), ref currency, currencyItems))
+                    this.Settings.DisplayCurrency = (PriceCurrency)currency;
+                if (this.Settings.DisplayCurrency != PriceCurrency.Exalted && this.ExaltedPerDisplayUnit() <= 0)
+                    ImGui.TextDisabled(this.L("mono.currency_no_rate",
+                        "No poe.ninja rate for this currency yet: prices stay in Exalted until the next price refresh."));
 
                 ImGui.Spacing();
 
-                // Just the toggle — which runes are worth showing comes from the rune-chain weight table
-                // (Expedition tab), so there is no second rune list to keep in sync with it.
-                ImGui.Checkbox(this.L("mono.show_glow_runes", "Show glow runes"), ref this.Settings.ShowGlowRunes);
-                if (this.Settings.ShowGlowRunes)
-                    ImGui.TextDisabled(this.L("mono.glow_hint",
-                        "Labels a monolith on the large map with the rune(s) it would propagate from its gold\n" +
-                        "socket, best first, joined by \" | \". Only runes the rune-chain table values above\n" +
-                        "1.00 are shown — a monolith with nothing worth propagating stays unlabelled."));
+                // Both thresholds are STORED in Exalted (that is what every price is computed in) but edited
+                // in the display currency, so "1" means one Chaos when prices are shown in Chaos.
+                this.DrawExaltedThreshold("mono.min_value", "Hide monoliths under",
+                                          ref this.Settings.MonolithRewardsMinExalted);
+                ImGui.TextDisabled(this.L("mono.min_value_hint",
+                    "A monolith worth less is not shown on the map and is not a route anchor\n" +
+                    "(a blast that passes over it still takes it). 0 = show all."));
 
-                ImGui.Separator();
-                ImGui.Spacing();
-
-                ImGui.Checkbox(this.L("mono.show_rewards", "Show monolith reward window"), ref this.Settings.ShowMonolithRewards);
-                if (this.Settings.ShowMonolithRewards)
-                {
-                    // Price overlay controls live here — they tint / position the per-recipe price text drawn on the
-                    // in-game Runeshape Combinations panel (the monolith reward overlay).
-                    int colorMode = (int)this.Settings.ColorMode;
-                    // Combo items are null-separated for ImGui; keep the \0 joins in C# and localize each item on
-                    // its own key (avoids fragile \0 escapes inside the JSON dictionaries).
-                    string priceItems = this.L("mono.price_off", "Off") + "\0" +
-                                        this.L("mono.price_relative", "Relative (vs. median on screen)") + "\0" +
-                                        this.L("mono.price_absolute", "Absolute (Exalted thresholds)") + "\0";
-                    if (ImGui.Combo(this.L("mono.price_color", "Price color"), ref colorMode, priceItems))
-                        this.Settings.ColorMode = (RewardColorMode)colorMode;
-
-                    ImGui.SliderFloat(this.L("mono.price_x", "Price X offset"), ref this.Settings.OverlayXOffset, -400f, 400f, "%.0f px");
-
-                    int currency = (int)this.Settings.DisplayCurrency;
-                    string currencyItems = this.L("mono.currency_exalted", "Exalted Orb") + "\0" +
-                                           this.L("mono.currency_chaos", "Chaos Orb") + "\0" +
-                                           this.L("mono.currency_divine", "Divine Orb") + "\0";
-                    if (ImGui.Combo(this.L("mono.price_currency", "Price currency"), ref currency, currencyItems))
-                        this.Settings.DisplayCurrency = (PriceCurrency)currency;
-                    if (this.Settings.DisplayCurrency != PriceCurrency.Exalted && this.ExaltedPerDisplayUnit() <= 0)
-                        ImGui.TextDisabled(this.L("mono.currency_no_rate",
-                            "No poe.ninja rate for this currency yet: prices stay in Exalted until the next price refresh."));
-
-                    ImGui.SliderFloat(this.L("mono.hide_under", "Hide rewards under (ex)"), ref this.Settings.MonolithRewardsMinExalted, 0f, 50f, "%.0f ex");
-
-                    ImGui.InputFloat(this.L("mono.highlight_threshold", "Highlight threshold (ex)"), ref this.Settings.MonolithHighlightThreshold, 1f, 10f, "%.0f");
-                    if (this.Settings.MonolithHighlightThreshold < 0f) this.Settings.MonolithHighlightThreshold = 0f;
-                    ImGui.TextDisabled(this.L("mono.highlight_threshold_hint",
-                        "Tints a monolith's header by its best reward value: green at/above the\n" +
-                        "threshold, yellow from 0.6× up to it, none below. 0 = off (use Price color)."));
-                }
+                this.DrawExaltedThreshold("mono.highlight", "Highlight threshold",
+                                          ref this.Settings.MonolithHighlightThreshold);
+                ImGui.TextDisabled(this.L("mono.highlight_hint",
+                    "Tints a monolith's price on the map: green at/above the threshold,\n" +
+                    "yellow from 0.6x up to it, none below. 0 = off (use Price color)."));
 
                 //ImGui.Checkbox("Show monolith debug window", ref this.Settings.ShowWindow);
                 ImGui.EndTabItem();
@@ -398,102 +383,45 @@ namespace RunecraftHelper
                 ImGui.Spacing();
 
                 ImGui.TextDisabled(this.L("exp.planner_caption", "Explosive-chain route planner"));
-                ImGui.Checkbox(this.L("exp.show_planner", "Show route planner"), ref this.Settings.ShowExpeditionPlanner);
-                if (this.Settings.ShowExpeditionPlanner)
+                ImGui.TextDisabled(this.L("exp.planner_hint", "A Run button appears above the in-game explosive HUD"));
+
+                // Planner strategy: what the run is collecting (see ExpStrategy).
+                ImGui.SetNextItemWidth(220f);
+                this.DrawExpStrategyCombo(this.L("exp.strategy", "Strategy"), false);
+                ImGui.TextDisabled(this.L("exp.strategy_hint2",
+                    "Monoliths: reward price only. Runes: only the runes a monolith spreads,\n" +
+                    "scored in points. Chaos chest rush (Grand only):\n" +
+                    "\"Currency (rare)\" chests, plus monoliths worth at least 1 Divine."));
+
+                if (this.Settings.ExpStrategy == ExpStrategy.Auto)
+                    this.DrawExpAutoConditions();
+
+                // Rune points table: open under Runes (it IS that strategy's settings), collapsible under Auto
+                // (Auto may pick Runes on a map). Hidden for the strategies that never read it.
+                if (this.Settings.ExpStrategy == ExpStrategy.Runes)
                 {
-                    ImGui.TextDisabled(this.L("exp.planner_hint", "A planner window appears while the in-game explosive HUD is visible"));
-
-                    // Run hotkey. Kept next to the planner toggle rather than on a general "input" page: it is
-                    // meaningless unless the planner is on, and the key only does anything inside an expedition.
-                    ImGui.Checkbox(this.L("exp.run_hotkey", "Run hotkey"), ref this.Settings.ExpPlannerRunHotkeyEnabled);
-                    if (this.Settings.ExpPlannerRunHotkeyEnabled)
-                    {
-                        ImGui.Indent();
-                        ImGui.SetNextItemWidth(220f);
-                        ImGuiHelper.NonContinuousEnumComboBox(this.L("exp.run_hotkey_key", "Key"), ref this.Settings.ExpPlannerRunHotkey);
-                        ImGui.TextDisabled(this.L("exp.run_hotkey_hint",
-                            "Rebuilds the route without the mouse, and works while the planner window is\n" +
-                            "collapsed. It listens only during an expedition, before the detonator is\n" +
-                            "pressed, so a key the game uses elsewhere (Shift) is usually fine here."));
-                        ImGui.Unindent();
-                    }
-                    if(ImGui.CollapsingHeader(this.Loc.Title("exp.reward_profile", "Reward / target profile", "rh_exp_reward"))) {
-                        this.DrawExpeditionTargetProfileSettings();
-                    }
-
-                    if(ImGui.CollapsingHeader(this.Loc.Title("exp.buff_profile", "Relic buff profile", "rh_exp_buff"))) {
-                        this.DrawExpeditionBuffProfileSettings();
-                    }
-
-                    // Rune-chain valuation is a route-planning input (it values the chain of monsters the
-                    // explosives unearth), so it lives with the planner and is gated on it.
+                    ImGui.Indent();
+                    this.DrawRuneChainBody();
+                    ImGui.Unindent();
+                }
+                else if (this.Settings.ExpStrategy == ExpStrategy.Auto)
+                {
                     this.DrawRuneChainSection();
                 }
 
-                // Separator sits outside the planner gate so Debug is always set off from the section above
-                // it, planner on or off.
-                ImGui.Separator();
-                ImGui.Spacing();
-
-                if (ImGui.CollapsingHeader(this.Loc.Title("common.debug", "Debug", "rh_exp_debug")))
+                // Run hotkey. Kept next to the planner toggle rather than on a general "input" page: it is
+                // meaningless unless the planner is on, and the key only does anything inside an expedition.
+                ImGui.Checkbox(this.L("exp.run_hotkey", "Run hotkey"), ref this.Settings.ExpPlannerRunHotkeyEnabled);
+                if (this.Settings.ExpPlannerRunHotkeyEnabled)
                 {
-                    //ImGui.Checkbox("Show Expedition debug window", ref this.Settings.ShowExpeditionDebug);
-                    ImGui.Checkbox(this.L("exp.show_grid_value", "Show grid value"), ref this.Settings.ShowExpeditionGridValue);
-                    //ImGui.Checkbox("Show path blockers (gates)", ref this.Settings.ShowExpeditionGates);
-                    //if (this.Settings.ShowExpeditionGates)
-                    //{
-                    //    ImGui.TextDisabled("Paints, on the large map (Tab), the footprint of each TriggerableBlockage\n" +
-                    //        "terrain object — the hole it punches in the walkable grid. Red = still blocking,\n" +
-                    //        "green dot = open. Visualization + route now uses blast-opened paths (WIP).");
-                    //    ImGui.Indent();
-                    //    ImGui.SetNextItemWidth(160);
-                    //    ImGui.SliderInt("flood max radius", ref this.Settings.ExpGateFloodMaxRadius, 5, 120);
-                    //    ImGui.SetNextItemWidth(160);
-                    //    ImGui.SliderInt("flood max cells", ref this.Settings.ExpGateFloodMaxCells, 100, 8000);
-                    //    ImGui.SetNextItemWidth(160);
-                    //    ImGui.SliderInt("disk fallback radius", ref this.Settings.ExpGateDiskRadius, 2, 40);
-                    //    ImGui.TextDisabled("Tune until the red footprint covers the blocker (re-floods live).");
-                    //    ImGui.Unindent();
-                    //}
-
-                    //ImGui.Checkbox("Show weight heatmap (all)", ref this.Settings.ShowExpeditionHeatmap);
-                    //ImGui.Checkbox("Show marker heatmap (non-monolith)", ref this.Settings.ShowExpeditionHeatmapMarkers);
-                    //if (this.Settings.ShowExpeditionHeatmap || this.Settings.ShowExpeditionHeatmapMarkers)
-                    //{
-                    //    ImGui.Indent();
-                    //    ImGui.SetNextItemWidth(160);
-                    //    ImGui.SliderInt("heatmap radius", ref this.Settings.ExpHeatmapRadius, 20, 200);
-                    //    ImGui.TextDisabled("Dumps expedition_inventory.txt.");
-                    //    ImGui.Unindent();
-                    //}
-
-                    ImGui.Checkbox(this.L("exp.show_spine", "Show route spine (Router)"), ref this.Settings.ShowExpeditionSpine);
-                    if (this.Settings.ShowExpeditionSpine)
-                        ImGui.TextDisabled(this.L("exp.spine_hint",
-                            "Large map (Tab): draws the Router's strict-spine polyline (cyan) — the path\n" +
-                            "walked (detonator → anchors), shown separately from the charge placements."));
-
-                    ImGui.Checkbox(this.L("exp.log_planner", "Log planner decisions"), ref this.Settings.ExpLogPlanner);
-                    if (this.Settings.ExpLogPlanner)
-                    {
-                        ImGui.TextDisabled(this.L("exp.log_hint",
-                            "Writes a full decision trace on each Run (every candidate, its score,\n" +
-                            "rejections, gate openings, final pick) to expedition_planner_log.txt in the\n" +
-                            "plugin folder. For debugging why the route chose a path."));
-                        if (this.expLogLines > 0)
-                        {
-                            ImGui.TextDisabled(this.LF("exp.log_lines", "planner log: {0} lines", this.expLogLines));
-                            ImGui.SameLine();
-                            if (ImGui.SmallButton(this.L("exp.open_log", "open log")))
-                            {
-                                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(this.expLogPath) { UseShellExecute = true }); }
-                                catch { /* ignore */ }
-                            }
-
-                            ImGui.SameLine();
-                            if (ImGui.SmallButton(this.L("exp.copy_path", "copy path"))) ImGui.SetClipboardText(this.expLogPath);
-                        }
-                    }
+                    ImGui.Indent();
+                    ImGui.SetNextItemWidth(220f);
+                    ImGuiHelper.NonContinuousEnumComboBox(this.L("exp.run_hotkey_key", "Key"), ref this.Settings.ExpPlannerRunHotkey);
+                    ImGui.TextDisabled(this.L("exp.run_hotkey_hint",
+                        "Rebuilds the route without the mouse, and works while the planner window is\n" +
+                        "collapsed. It listens only during an expedition, before the detonator is\n" +
+                        "pressed, so a key the game uses elsewhere (Shift) is usually fine here."));
+                    ImGui.Unindent();
                 }
 
                 ImGui.EndTabItem();
@@ -1861,6 +1789,25 @@ namespace RunecraftHelper
 
         // Compact price text for headers / map labels: whole units, but keeps decimals below 10 so
         // small Divine values don't all collapse to "0 div".
+        // Edits an Exalted-valued threshold in the display currency (falls back to Exalted while that
+        // currency has no rate yet). The "###" id keeps the widget's identity when the unit label changes.
+        private void DrawExaltedThreshold(string key, string fallback, ref float exalted)
+        {
+            double perUnit = this.ExaltedPerDisplayUnit();
+            string unit = this.DisplayCurrencySuffix();
+            if (perUnit <= 0 || unit == "ex") perUnit = 1.0;
+            bool coarse = perUnit >= 20.0;   // Divine-sized units want decimals
+            float shown = (float)(exalted / perUnit);
+            ImGui.SetNextItemWidth(220f);
+            if (ImGui.InputFloat($"{this.L(key, fallback)} ({unit})###{key}", ref shown,
+                                 coarse ? 0.1f : 1f, coarse ? 1f : 10f, coarse ? "%.2f" : "%.1f"))
+                exalted = (float)(Math.Max(0f, shown) * perUnit);
+        }
+
+        // "3c" / "49ex" / "1.2div": the price with its unit glued on, for the map pill.
+        private string FormatPriceCompact(double exalted)
+            => $"{this.FormatAmountShort(exalted)}{this.ToDisplayCurrency(exalted).Suffix}";
+
         private string FormatPriceShort(double exalted)
             => $"{this.FormatAmountShort(exalted)} {this.ToDisplayCurrency(exalted).Suffix}";
 

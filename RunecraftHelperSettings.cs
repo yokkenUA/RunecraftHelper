@@ -50,6 +50,40 @@ namespace RunecraftHelper
     // calibratable defaults following the community tier list (SS Opulent | S Power, Death, Bond |
     // A Time, Oath, Rebirth | B rest of the purple runes | C rest of the blue ones); measure and re-tune.
     // See obsidian poe2/mehanics/expedition-rune-chain.md.
+    // What the explosive planner is collecting this run. The player picks one; it decides how a monolith
+    // is valued and which other targets the route may chase.
+    //   Monoliths         -- recipe reward price only; runes play no part in value or detonation order.
+    //   Runes             -- only the rune a monolith propagates (chain value, in rune POINTS); the recipe
+    //                        price is ignored.
+    //   ChaosChestRush    -- GRAND only: the "Currency (rare)" reward chests, plus a monolith whose reward
+    //                        is worth at least one Divine. Relics, the Sentinel and flags are ignored. On a
+    //                        normal expedition it falls back to Monoliths.
+    // Value 2 was "Runes + Monoliths" (reward ex + rune value in one number). Retired 2026-12-20: points and
+    // ex do not mix honestly. A saved 2 is migrated to Monoliths on load; the number is not reused.
+    //   Auto              -- picks one of the three per map from what is on it (see ExpAutoStrategy):
+    //                        a top rune + a big finale monolith ⇒ Runes; else a monolith reward worth
+    //                        ExpAutoRewardMinDiv ⇒ Monoliths; else Chaos chest rush (Grand) / Monoliths.
+    public enum ExpStrategy
+    {
+        Monoliths = 0,
+        Runes = 1,
+        ChaosChestRush = 3,
+        Auto = 4,
+    }
+
+    // One rune's worth for the Runes strategy: 0–100 points, no currency. 0 = not worth propagating.
+    public sealed class RunePointsEntry
+    {
+        public string Rune = string.Empty;
+        public int Points;
+
+        // Never propagate this rune: it counts as 0 points everywhere (route, chain, Auto) and a recipe
+        // that would spread it is never the recommended one. Points are kept so un-ignoring restores them.
+        public bool Ignore;
+    }
+
+    // RETIRED 2026-12-20 (the ex-based LootMult table of the removed Runes + Monoliths strategy). Kept so an
+    // old settings file still deserialises; nothing reads it.
     public sealed class RuneChainEntry
     {
         public string Rune = string.Empty;
@@ -119,8 +153,11 @@ namespace RunecraftHelper
         // would propagate from its gold socket(s), so you can see from the map which monoliths are worth
         // routing the chain through. "Worth showing" is decided by the rune-chain weight table below
         // (LootMult above 1 = gains loot) — there is deliberately no second rune list to keep in sync.
-        // Several runes are joined with " | ". Off by default.
-        public bool ShowGlowRunes = false;
+        // Several runes are joined with " | ".
+        // FIXED in code (removed from the settings UI 2026-12-20, turned back ON 2026-12-21 on request):
+        // [JsonIgnore] so a value saved by an older build cannot override it.
+        [JsonIgnore]
+        public bool ShowGlowRunes = true;
 
         // ── Rune chain (proliferation) valuation ─────────────────────────────
         // Master toggle. When on, every offered recipe is scored as
@@ -165,7 +202,15 @@ namespace RunecraftHelper
         // Per-rune proliferation value (see RuneChainEntry). Seeded on first use with the tier-list
         // defaults; runes absent from the table are worth 1.0 (no loot effect). Edit / add / remove from
         // the settings table.
-        public List<RuneChainEntry> RuneChainWeights = new();
+        public List<RuneChainEntry> RuneChainWeights = new();   // RETIRED, see RuneChainEntry
+
+        // Runes strategy: points per rune (0–100). Seeded at runtime with every rune (tier-list defaults),
+        // NOT here -- a List with initial items is appended to, not replaced, by the JSON loader.
+        public List<RunePointsEntry> RunePoints = new();
+
+        // Runes strategy: a monolith becomes a route ANCHOR (the tour goes there) when the best rune it can
+        // propagate is worth at least this many points; weaker ones stay en-route pickups.
+        public int RuneAnchorMinPoints = 25;
 
         // Which revision of the shipped tier-list defaults this config has been through. The seeding
         // pass only ADDS missing rows -- deliberately, so a value the player re-tuned is never clobbered
@@ -194,9 +239,14 @@ namespace RunecraftHelper
         // Show a window listing, per nearby monolith, the candidate recipes (filtered by the
         // monolith's anchor rune + hole position) and their poe.ninja Exalted prices. The anchor is
         // read off the persistent Expedition2Encounter device, so it works out of the network bubble.
+        // FIXED in code since 2026-12-20 (removed from the settings UI): [JsonIgnore] so a value saved by an
+        // older build cannot override it.
+        [JsonIgnore]
         public bool ShowMonolithRewards = false;
 
-        // Hide candidate rewards whose unit Exalted price is below this (0 = show all, incl. unpriced).
+        // Minimum monolith value, in Exalted (the settings UI edits it in the display currency). A monolith
+        // worth less is hidden on the map and is not a route anchor (it can still be picked up en route).
+        // Replaced ExpMonolithMinEx (planner window, retired) as the route gate on 2026-12-20.
         public float MonolithRewardsMinExalted = 0f;
 
         // Monolith Rewards header highlight by absolute value. If a monolith's best reward value (ex)
@@ -206,7 +256,10 @@ namespace RunecraftHelper
 
         // Draw each monolith's best reward value (ex) on the in-game large-map overlay, at the monolith's
         // map position (the same place Radar shows the socket count). Tinted by MonolithHighlightThreshold.
-        public bool DrawMonolithValueOnMap = false;
+        // FIXED in code since 2026-12-20 (removed from the settings UI): [JsonIgnore] so a value saved by an
+        // older build cannot override it.
+        [JsonIgnore]
+        public bool DrawMonolithValueOnMap = true;
 
         // Name the committed rune on the on-map label. Two shapes, because the two situations differ:
         //   • the PLAYER picked a recipe that is not the monolith's best-paying offer -- it was taken for
@@ -217,13 +270,19 @@ namespace RunecraftHelper
         //     BOTH are shown: "[5] 49 ex | Opulent".
         // On by default: the label this changes is misleading exactly where the rune modes fire, so
         // leaving it off would preserve a bug rather than preserve a habit.
+        // FIXED in code since 2026-12-20 (removed from the settings UI): [JsonIgnore] so a value saved by an
+        // older build cannot override it.
+        [JsonIgnore]
         public bool ShowChosenRuneOnMap = true;
 
         // Prefix the on-map label with the monolith's socket count in brackets: "[5] 49 ex" = 5 sockets,
         // best reward 49 ex (community request). Socket count is the first thing that decides whether a
         // monolith is worth walking to, so it belongs on the same line as the price rather than in the
         // window. Suppressed when the count is unknown (station unresolved) -- "[0]" would read as a fact.
-        public bool ShowHoleCountOnMap = false;
+        // FIXED in code since 2026-12-20 (removed from the settings UI): [JsonIgnore] so a value saved by an
+        // older build cannot override it.
+        [JsonIgnore]
+        public bool ShowHoleCountOnMap = true;
 
         // Hide the on-map value labels while the in-game Runeshape Combinations panel is open (the same
         // panel the recipe overlay reads). Avoids cluttering the map with summary prices while the player
@@ -267,7 +326,10 @@ namespace RunecraftHelper
         // Draw, above each placed charge in the world, its grid distance to the detonator (straight-line /
         // walkable A* path). Used to verify whether the ~108.4-grid max placement distance is straight or
         // path-based by placing a charge behind an obstacle.
-        public bool ShowExpeditionGridValue = false;
+        // FIXED in code since 2026-12-20 (removed from the settings UI): [JsonIgnore] so a value saved by an
+        // older build cannot override it.
+        [JsonIgnore]
+        public bool ShowExpeditionGridValue => false;
 
         // Draw, on the large map, the footprint of every path blocker (terrain objects with a
         // TriggerableBlockage component — "DevourerSegment", "RootBlocker", … — name/icon vary by tileset).
@@ -309,19 +371,29 @@ namespace RunecraftHelper
         // Draw the ROUTER's strict-spine polyline (Algorithm 1) on the large map (Tab) as a thin cyan line — the
         // path the player walks (detonator → anchors), independent of where the Placer drops charges. Lets you see
         // the route and the charge placements separately while the two-algorithm planner is built. Off by default.
-        public bool ShowExpeditionSpine = false;
+        // FIXED in code since 2026-12-20 (removed from the settings UI): [JsonIgnore] so a value saved by an
+        // older build cannot override it.
+        [JsonIgnore]
+        public bool ShowExpeditionSpine => false;
 
         // When on, the route planner records a full decision trace on every Run — every candidate placement it
         // considered (coverage + pursuit), their scores, why ones were rejected, which gates it opened, and the
         // final pick per charge — to <DllDir>/expedition_planner_log.txt. For debugging WHY the route chose a path
         // (e.g. up vs left) without reading screenshots. Off by default (the trace adds work + a file write).
-        public bool ExpLogPlanner = false;
+        // FIXED in code since 2026-12-20 (removed from the settings UI): [JsonIgnore] so a value saved by an
+        // older build cannot override it.
+        [JsonIgnore]
+        // A field, not get-only: Sim/ assigns it.
+        public bool ExpLogPlanner = true;
 
         // ── Expedition route planner ─────────────────────────────────────────
         // Master toggle. When on, a planner window auto-appears while the in-game ExplosiveCounter HUD
         // (GameUi→[97][9][17][1]) is visible — i.e. while you're placing explosives. All the knobs below
         // are edited from that window, not from this settings page.
-        public bool ShowExpeditionPlanner = false;
+        // FIXED in code since 2026-12-20 (removed from the settings UI): [JsonIgnore] so a value saved by an
+        // older build cannot override it.
+        [JsonIgnore]
+        public bool ShowExpeditionPlanner => true;
 
         // Optional keyboard shortcut for the planner window's "Run" button, so re-planning does not cost a
         // mouse trip to a window that is easy to bury under the game's own HUD.
@@ -356,7 +428,8 @@ namespace RunecraftHelper
         // a Grand expedition. Persists (the total is map-type, not a per-map modifier).
         public int ExpTotalChargesManual = 15;
 
-        // Route only monoliths whose best reward value (ex) is at or above this (0 = all priced monoliths).
+        // RETIRED 2026-12-20 with the planner window: the route gate is MonolithRewardsMinExalted now. Kept
+        // only so an old settings file still deserialises; nothing reads it.
         public float ExpMonolithMinEx = 0f;
 
         // Sockets that make a monolith a route ANCHOR whatever its recipe is worth. A big monolith is where
@@ -421,6 +494,18 @@ namespace RunecraftHelper
         // valued by their real reward price, not this profile; this weights the markers.
         public List<WeightProfile> ExpTargetProfiles = new();
         public string ExpActiveTargetProfile = string.Empty;
+
+        // Planner strategy (see ExpStrategy). Default = the joint behaviour the planner had before.
+        public ExpStrategy ExpStrategy = ExpStrategy.Monoliths;
+
+        // Auto strategy conditions (used only while ExpStrategy == Auto), checked in this order:
+        //   1. Runes     -- some monolith can spread a rune worth ≥ ExpAutoTopRunePoints AND a DIFFERENT
+        //                   monolith has ≥ ExpAutoFinaleSockets sockets (the finale the runes stack for).
+        //   2. Monoliths -- some monolith's best reward is worth ≥ ExpAutoRewardMinDiv Divines.
+        //   3. Chaos chest rush on a Grand expedition, Monoliths on a normal one.
+        public int ExpAutoTopRunePoints = 75;
+        public int ExpAutoFinaleSockets = 7;
+        public float ExpAutoRewardMinDiv = 3f;
 
         // Marker-coverage gate for SPARE charges (normal maps only). We cannot tell a good reward marker
         // from a trash/mob marker from client memory (server-authoritative — see project-expedition-marker-types),

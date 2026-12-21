@@ -82,45 +82,45 @@ namespace RunecraftHelper
             "Bond", "Ward", "Soul", "Death", "Oath", "Time", "Power", "Bait",
         };
 
-        // Short monster-buff description per rune (from Mods.dat ExpeditionMonsterModRune* → Stats; see
-        // obsidian poe2/expedition-runes). "special (server-side)" = effect is a monster skill not exposed
-        // in the client .dat. Display-only.
+        // Short monster-buff description per rune. Source: conquestcapped.com "PoE 2 Expedition Remnants and
+        // Runes (1.0)" rune table (fetched 2026-12-21); Bait is not on that page (our own note: no monster buff).
+        // "Gasp" is the internal name of the rune the game/guides call Volcanic. Display-only.
         private static readonly Dictionary<string, string> RuneEffects = new(StringComparer.Ordinal)
         {
-            ["Fire"] = "Monster damage gains as Fire",
-            ["Cold"] = "Monster damage gains as Cold",
-            ["Lightning"] = "Monster damage gains as Lightning",
-            ["Tempest"] = "Hits Shock & Chill; monsters can't be Shocked",
-            ["Momentum"] = "+Move speed, unslowable, slows you",
-            ["Bloodletting"] = "Life leech + Corrupted Blood on hit",
-            ["Stone"] = "Armour from Strength + huge Stun threshold",
-            ["Adaptive"] = "Adapts resistance to the element that hits it",
-            ["Arcane"] = "Part of max Life as Energy Shield",
-            ["Toxic"] = "All damage can Poison + poison chance",
-            ["Electrocuting"] = "Lightning damage + Electrocute",
-            ["Protective"] = "special (server-side)",
-            ["Cyclonic"] = "special (server-side)",
-            ["Vision"] = "Reflects Curses, Shocks, Chills",
-            ["Tidal"] = "special (server-side)",
-            ["Rebirth"] = "Revive mechanic (server-side)",
-            ["Prismatic"] = "Resist all elements + random-element damage",
-            ["Gasp"] = "Volcanic: fire damage + Ignite",
-            ["Moon"] = "special (server-side)",
-            ["Celestial"] = "special (server-side)",
-            ["Opulent"] = "Opulent reward mod (more loot)",
-            ["Rage"] = "special (server-side)",
-            ["Wisdom"] = "+Experience from kills",
-            ["Sky"] = "special (server-side)",
-            ["Earth"] = "special (server-side)",
-            ["Life"] = "+Tankiness + Life regen",
-            ["Bond"] = "On death: pass rare mod + heal a nearby rare",
-            ["Ward"] = "Life as Ward; stronger while warded",
-            ["Soul"] = "Union of Souls (shared)",
-            ["Death"] = "special (server-side)",
-            ["Oath"] = "special (server-side)",
-            ["Time"] = "special (server-side)",
-            ["Power"] = "special (server-side)",
-            ["Bait"] = "filler (no monster buff)",
+            ["Opulent"] = "Rare rune that farmers rank highest for a chain",
+            ["Power"] = "Upgrades all other runic modifiers on the Remnant to a stronger, more rewarding version",
+            ["Death"] = "Slain monsters may merge into stronger monsters",
+            ["Bond"] = "Rare monsters may pass a modifier on when they die",
+            ["Oath"] = "A monster summons allies and is protected by Runic Ward",
+            ["Soul"] = "Union of Souls",
+            ["Time"] = "A slain monster may come back as a higher rarity",
+            ["Wisdom"] = "Increased experience",
+            ["Rebirth"] = "Chance to be reborn on death",
+            ["Life"] = "Shared life between monsters",
+            ["Ward"] = "Protected by Runic Ward",
+            ["Stone"] = "Armoured, higher Stun Threshold, Earthly Prison",
+            ["Arcane"] = "Extra Energy Shield; a stunning nova when it breaks",
+            ["Momentum"] = "Faster monsters that can't be slowed below base speed",
+            ["Rage"] = "Monsters enrage from time to time",
+            ["Protective"] = "Periodic Verisium Proximity Shields: step inside to damage them",
+            ["Adaptive"] = "Monsters adapt to the damage they take",
+            ["Vision"] = "Reflects Curses, chance to reflect Shock and Chill",
+            ["Tempest"] = "Can't be Shocked or Chilled; all their damage can Shock and Chill",
+            ["Prismatic"] = "All their damage can Shock and Chill, plus elemental resistances",
+            ["Bloodletting"] = "Life Leech, can't be leeched from, Corrupted Blood on hit",
+            ["Cyclonic"] = "Exposure, Armour Break and Wither on hit",
+            ["Fire"] = "Extra fire damage",
+            ["Cold"] = "Extra cold damage",
+            ["Lightning"] = "Extra lightning damage",
+            ["Gasp"] = "Volcanic: extra fire damage, Ignite, burning ground trails",
+            ["Electrocuting"] = "Extra lightning damage that Electrocutes, shocked ground trails",
+            ["Toxic"] = "Poison on hit, toxic volatiles on death",
+            ["Celestial"] = "Fire, cold or lightning explosions on death",
+            ["Earth"] = "Ground hazard: spires",
+            ["Moon"] = "Ground hazard: moon beams",
+            ["Sky"] = "Ground hazard: elemental tornadoes",
+            ["Tidal"] = "Ground hazard: tidal waves",
+            ["Bait"] = "No monster buff (filler)",
         };
 
         // Cap on how many propagating runes one map label lists (joined with " | "). An UNTOUCHED monolith
@@ -350,6 +350,16 @@ namespace RunecraftHelper
                 if (!v.HasPos) continue;
                 if (v.Activated == 5) continue;   // standalone foreigner already running — its price is moot, hide the label
 
+                // Under the minimum value the monolith is not shown at all (the same bar keeps it from being
+                // a route anchor). BestCombined is the joint reward+rune figure, so a cheap recipe carrying a
+                // strong rune still shows.
+                // Stop number from the Runes "Monolith order" window (0 = not a stop / window off). A stop is
+                // always labelled, whatever the value bar says -- the list refers to it by that number.
+                int stopNo = this.ExpRuneOrderNumber(v.EntityNum);
+                bool stopHover = this.ExpRuneOrderHovered(v.EntityNum);
+                float minEx = this.Settings.MonolithRewardsMinExalted;
+                if (stopNo == 0 && !stopHover && minEx > 0f && v.Best < minEx && v.BestCombined < minEx) continue;
+
                 // The rune goes into the PRICE row, never onto the glow row above it: a committed
                 // monolith's glow row can only ever list runes of that same committed recipe, so the two
                 // would say the same thing twice. The price row is also the better home -- it carries the
@@ -364,7 +374,7 @@ namespace RunecraftHelper
 
                 // A monolith whose committed recipe has no price at all now draws a label too, where before
                 // it drew nothing: naming the rune is exactly the case this feature exists for.
-                bool hasPrice = showPrice && (runeMode == MapRuneMode.Replace || v.Best > 0);
+                bool hasPrice = (showPrice && (runeMode == MapRuneMode.Replace || v.Best > 0)) || stopNo > 0 || stopHover;
                 bool hasGlow = showGlow && runeMode == MapRuneMode.None && v.GlowRuneLabels.Count > 0;
                 if (!hasPrice && !hasGlow) continue;
 
@@ -379,54 +389,69 @@ namespace RunecraftHelper
 
                 if (hasPrice)
                 {
-                    // Built as coloured SEGMENTS rather than as one string: a sealed monolith's label
-                    // carries a price AND a rune, and each wants its own tint -- the price relative to the
-                    // best on screen, the rune by its chain class. A single colour for both would make one
-                    // of them lie. The plate and the centring are computed over the joined width, so the
-                    // one-segment case stays pixel-identical to the label this replaced.
-                    //
-                    // "[5] 49 ex" / "[5] Opulent" / "[5] 49 ex | Opulent" -- sockets in brackets ahead of
-                    // the body, dropped when HoleCount is unresolved (0): a bracketed zero would claim the
-                    // monolith HAS no sockets, which is a different statement from "we could not read it".
+                    // A pill in the Atlas plugin's compact-label style, at 80% opacity:
+                    //   ( 4 | 3c )          sockets | best recipe price
+                    //   ( 4 | Opulent | 3c ) sockets | committed rune | best recipe price
+                    // Segments rather than one string, because each wants its own tint -- the price relative
+                    // to the best on screen, the rune by its chain class. The socket segment is dropped when
+                    // HoleCount is unresolved (0): a "0" would claim the monolith HAS no sockets, which is a
+                    // different statement from "we could not read it". The price segment is dropped when the
+                    // monolith has no priced recipe.
                     var parts = this.mapLabelParts;
                     parts.Clear();
-                    string head = this.Settings.ShowHoleCountOnMap && v.HoleCount > 0
-                        ? $"[{v.HoleCount}] "
-                        : string.Empty;
-
-                    if (runeMode == MapRuneMode.Replace)
+                    string sockets = v.HoleCount > 0 ? v.HoleCount.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+                    if (stopNo > 0)
                     {
-                        // The price is absent here, not merely recoloured: it is the thing that misleads.
-                        var t = head + runeName;
-                        parts.Add((t, runeCol, ImGui.CalcTextSize(t).X * k));
+                        string sn = "#" + stopNo.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        parts.Add((sn, MapStopNoCol, ImGui.CalcTextSize(sn).X * k));
                     }
-                    else
+
+                    if (runeMode != MapRuneMode.None && !string.IsNullOrEmpty(runeName))
+                        parts.Add((runeName, runeCol, ImGui.CalcTextSize(runeName).X * k));
+                    if (v.Best > 0)
                     {
-                        // Same tint as the rewards-window header (shared helper); untinted → white.
-                        var t = head + this.FormatPriceShort(v.Best);
-                        parts.Add((t, this.MonolithValueColor(v.Best, maxBest, out _),
-                                   ImGui.CalcTextSize(t).X * k));
-                        if (runeMode == MapRuneMode.Append)
+                        var price = this.FormatPriceCompact(v.Best);
+                        parts.Add((price, this.MonolithValueColor(v.Best, maxBest, out _), ImGui.CalcTextSize(price).X * k));
+                    }
+
+                    if (parts.Count > 0 || sockets != null)
+                    {
+                        float segPad = 5f * k;
+                        float h = fontPx + 4f * k;
+                        float sockW = sockets != null ? ImGui.CalcTextSize(sockets).X * k + segPad * 2f : 0f;
+                        float total = sockW;
+                        foreach (var part in parts) total += part.Width + segPad * 2f;
+
+                        var min = new Vector2(screen.X - total * 0.5f, priceTopY);
+                        var max = min + new Vector2(total, h);
+                        float rounding = MathF.Min(h * 0.5f, 7f * k);
+                        dl.AddRectFilled(min, max, MapPillBg, rounding);
+                        if (stopHover)   // the row under the mouse in the Monolith order window
+                            dl.AddRect(min - new Vector2(3f, 3f), max + new Vector2(3f, 3f), MapStopHoverCol, rounding + 3f, ImDrawFlags.None, 2.5f);
+                        float textY = min.Y + (h - fontPx) * 0.5f;
+
+                        float penX = min.X;
+                        if (sockets != null)
                         {
-                            parts.Add((MapLabelSeparator, ColorRuneNeutral,
-                                       ImGui.CalcTextSize(MapLabelSeparator).X * k));
-                            parts.Add((runeName, runeCol, ImGui.CalcTextSize(runeName).X * k));
+                            // Darker backing for the socket count, like Atlas's hop segment.
+                            var segMax = new Vector2(min.X + sockW, max.Y);
+                            dl.AddRectFilled(min, segMax, MapPillSegBg, rounding,
+                                             parts.Count > 0 ? ImDrawFlags.RoundCornersLeft : ImDrawFlags.RoundCornersAll);
+                            dl.AddText(font, fontPx, new Vector2(penX + segPad, textY), MapPillSocketCol, sockets);
+                            penX = segMax.X;
                         }
-                    }
 
-                    float wide = 0f;
-                    foreach (var part in parts) wide += part.Width;
-                    var ts = new Vector2(wide, fontPx);
-                    var at = new Vector2(screen.X - (wide * 0.5f), priceTopY);
-                    dl.AddRectFilled(at - pad, at + ts + pad, monoBg, 2f);
-
-                    float penX = at.X;
-                    foreach (var part in parts)
-                    {
-                        var origin = new Vector2(penX, at.Y);
-                        dl.AddText(font, fontPx, origin + new Vector2(1f, 1f), ColorShadow, part.Text);
-                        dl.AddText(font, fontPx, origin, part.Col, part.Text);
-                        penX += part.Width;
+                        for (int i = 0; i < parts.Count; i++)
+                        {
+                            if (i > 0 || sockets != null)
+                                dl.AddLine(new Vector2(penX, min.Y + 3f * k), new Vector2(penX, max.Y - 3f * k),
+                                           MapPillDivider, 1f);
+                            var part = parts[i];
+                            var origin = new Vector2(penX + segPad, textY);
+                            dl.AddText(font, fontPx, origin + new Vector2(1f, 1f), ColorShadow, part.Text);
+                            dl.AddText(font, fontPx, origin, part.Col, part.Text);
+                            penX += part.Width + segPad * 2f;
+                        }
                     }
                 }
 
@@ -450,9 +475,19 @@ namespace RunecraftHelper
         // there is a per-frame allocation.
         private readonly List<(string Text, uint Col, float Width)> mapLabelParts = new();
 
+        // Stop number segment (Runes "Monolith order" window) and the hovered-row outline. ABGR.
+        private const uint MapStopNoCol = 0xFF66E0FF;      // amber
+        private const uint MapStopHoverCol = 0xFF40FF60;   // bright green
+
         // Between the price and the rune on a sealed monolith's label. Spaced, because the two halves are
         // different KINDS of fact and should not read as one phrase.
         private const string MapLabelSeparator = " | ";
+
+        // Map pill colours (Atlas compact-label style, 80% opaque).
+        private const uint MapPillBg = 0xCC000000u;          // black @ 0.8
+        private const uint MapPillSegBg = 0x66000000u;       // extra darkening under the socket count
+        private const uint MapPillDivider = 0x40FFFFFFu;     // faint white segment divider
+        private const uint MapPillSocketCol = 0xFF33E6FFu;   // yellow (ABGR), Atlas's hop colour
 
         private void DrawMonolithRewardsWindow()
         {

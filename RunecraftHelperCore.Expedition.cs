@@ -38,7 +38,11 @@ namespace RunecraftHelper
     // controller+0x220 = std::vector<placed charge>.
     public sealed partial class RunecraftHelperCore
     {
-        private static readonly int[] ExpWidgetPath = { 97, 9, 17, 1 };
+        // 1.0: GameUi→[103][10][17][1] (was [97][9][17][1]; live-verified 2026-12-19 in a Logbook -- the
+        // sibling [0] carries the "Press this button or [V] to place explosives" hint). This element is the
+        // detonator icon; the counter row ("15" + undo) sits above it at [1][0][0], the digits at [1][0][0][0].
+        private static readonly int[] ExpWidgetPath = { 103, 10, 17, 1 };
+        private static readonly int[] ExpHudCounterRowPath = { 1, 0, 0 };
         private const int ExpControllerOffset = 0x360;      // 0.5.5: -0x18 (was 0x378), UI-element field
         // 0.5.5: the counts left the controller. It shrank 0x2b8 -> 0x278 (dtor frees 0x278), so the old
         // total at +0x2b0 and placed-vector at +0x220 both fall outside the object now -- +0x220 reads a
@@ -534,7 +538,10 @@ namespace RunecraftHelper
 
         // ExplodingFill props found this scan: position + the radius its own blast covers. Rebuilt every scan
         // (terrain objects are always awake, so nothing has to be remembered across the bubble).
-        private readonly List<(Vector2 Pos, float Radius)> expProps = new();
+        // Size = the prop's Positioned object size (+0x1F8): the game's range test is dist <= blast radius + size,
+        // so a big prop (Oil Derrick = 6) is set off from that much further away (live 2026-12-21: a charge
+        // 42.45 from a derrick's centre, r 37 + size 6 = 43, lit it; the old r-only test needed <= 37).
+        private readonly List<(Vector2 Pos, float Radius, float Size)> expProps = new();
 
         // Props under Leagues/Expedition/Objects/ that no rule matched -- the discovery list for the debug
         // window. Paths only, deduplicated: every tileset names its exploding prop differently.
@@ -542,6 +549,9 @@ namespace RunecraftHelper
 
         // Greedy route result, recomputed only when the planner fingerprint changes (A* is too heavy/frame).
         private readonly List<ExpRoutePoint> expRoute = new();
+
+        // Parallel to expRoute: primary targets each planned charge should take (ExpRouteResult.PointPrimaries).
+        private List<List<(Vector2 Pos, float Z)>> expRoutePrimaries = new();
 
         // Router (Algorithm 1) output for the debug overlay: the strict-spine walkable polyline + per-cell world Z.
         // Drawn as a thin line on the large map when "Show route spine (Router)" is on, so the route the Placer lays
@@ -553,6 +563,7 @@ namespace RunecraftHelper
         // plan collects. Kept because the rune chain needs it: a rune only buffs what comes after it, so
         // "how many waves are still ahead of this monolith" is a question about this list.
         private readonly List<int> expSpineAnchorIdx = new();
+        private readonly List<Vector2> expSpineAnchorPos = new();   // same anchors, their own cells (see ExpRouteResult)
 
         private double expRouteWeight;
         private int expRouteCovered;
@@ -722,9 +733,30 @@ namespace RunecraftHelper
             // Parallel to PropPos: each fill carries its OWN radius, because the variants differ between
             // tilesets and a single figure would be wrong on most maps.
             public List<float> PropRadius = new();
+
+            // Parallel to PropPos: the prop's object size, added to OUR blast radius when testing whether a charge
+            // sets it off (game range rule: dist <= radius + Positioned+0x1F8). Missing entries count as 0.
+            public List<float> PropSize = new();
             public List<int> TRuneId = new();
 
-            // Rune chain opted into routing, and the ex/wave the player values monster loot at.
+            // Every rune each target could propagate (a bit per rune id; 0 = none) and whether that set is a
+            // committed recipe's single rune. The order search picks the best not-yet-propagated one per order.
+            public List<ulong> TRuneMask = new();
+            public List<bool> TRuneLocked = new();
+
+            // The station already reads Power-empowered (+0x5d): its runes count ×PowerFactor from the start.
+            public List<bool> TEmpowered = new();
+
+            // Uplift per rune id (points/100) for the order search, the Power empowerment and Power's own id.
+            public double[]? RuneUplift;
+            public float PowerFactor = 1.5f;
+            public int PowerRuneId = -1;
+
+            // Runes already committed on monoliths that are NOT targets of this plan (off-route, or detonated):
+            // they are spent, so no order may count them again.
+            public ulong ChainSeedMask;
+
+            // Rune chain opted into routing, and the route-weight one unit of uplift is worth per wave.
             public bool ChainOrder;
             public float ChainBaseEx;
 
@@ -737,6 +769,15 @@ namespace RunecraftHelper
             // mob-buffing drone whose uptime = more empowered Logbook drops, so the spine PINS it FIRST in the anchor
             // tour (detonate it as early as possible). See project-expedition-sentinel-buff.
             public List<bool> TSentinel = new();
+
+            // Per-target entity id (parallel to TPos; the expTargetCache key) so a plan can name its anchors.
+            public List<long> TKey = new();
+
+            // Player-customised monolith order (Runes window, "Customize"): anchor monoliths in this order,
+            // replacing the chain-aware reorder. Null = the planner orders on its own. FinaleKey (0 = none) is
+            // forced to the very end of the tour, after every other anchor.
+            public List<long>? ForcedOrder;
+            public long FinaleKey;
 
             // Marker-coverage gating (normal maps only; see RunecraftHelperSettings.ExpMinMarkersPerSpareCharge).
             // When MarkerCoverageMode is on, a charge that captures NO primary is only committed if it covers at
@@ -796,6 +837,21 @@ namespace RunecraftHelper
             public List<Vector2> SpinePts = new();
             public List<float> SpineZs = new();
             public List<int> SpineAnchorIdx = new();
+
+            // The ordered anchors' OWN positions (detonation order). SpineAnchorIdx can point at the charge that took
+            // an anchor once the placer re-routes the tail (ExpRerouteTail), so anything that must match an anchor
+            // back to its monolith (rune chain, sim) reads these instead.
+            public List<Vector2> SpineAnchorPos = new();
+
+            // Anchors in their final tour order (entity ids, TKey), and the ones the charges did not reach.
+            public List<long> AnchorKeys = new();
+            public HashSet<long> MissedKeys = new();
+
+            // Parallel to Route: every valued target each charge is planned to take -- anchors AND reward markers
+            // (Currency chests, flags), extended to markers on request 2026-12-21 -- i.e. the first charge in route
+            // order that reaches it, directly or through an exploding prop it sets off (the live MISS check models
+            // both the same way).
+            public List<List<(Vector2 Pos, float Z)>> PointPrimaries = new();
         }
 
         // Persistent target cache (keyed by entity Id). Targets, the detonator and the last charge are
@@ -806,7 +862,8 @@ namespace RunecraftHelper
         {
             public ExpCachedTarget(Vector2 pos, StdTuple3D<float> world, ExpKind kind, string info, double value,
                                    float groundZ = 0f, int waves = 0, double uplift = 0.0, int runeId = -1,
-                                   double reward = 0.0, int sockets = 0)
+                                   double reward = 0.0, int sockets = 0, ulong runeMask = 0UL,
+                                   bool runeLocked = false, bool empowered = false)
             {
                 this.Pos = pos;
                 this.World = world;
@@ -819,7 +876,15 @@ namespace RunecraftHelper
                 this.RuneId = runeId;
                 this.Reward = reward;
                 this.Sockets = sockets;
+                this.RuneMask = runeMask;
+                this.RuneLocked = runeLocked;
+                this.Empowered = empowered;
             }
+
+            // Every rune the monolith could propagate (bit per rune id); a committed one has just its rune.
+            public ulong RuneMask { get; }
+            public bool RuneLocked { get; }
+            public bool Empowered { get; }
 
             public Vector2 Pos { get; }
             public StdTuple3D<float> World { get; }
@@ -877,7 +942,11 @@ namespace RunecraftHelper
 
             if (this.Settings.ShowExpeditionDebug) this.DrawExpeditionDebugWindow();
             if (this.Settings.ShowExpeditionGridValue && !covered) this.DrawExpeditionGridValues();
-            if (this.Settings.ShowExpeditionPlanner) this.DrawExpeditionPlannerWindow();
+            if (this.Settings.ShowExpeditionPlanner)
+            {
+                try { this.DrawExpeditionPlannerWindow(); }
+                catch (Exception ex) { this.ExpReportDrawError("planner", ex); }
+            }
             if (this.Settings.ShowExpeditionGates && !covered) this.DrawExpeditionGatesLargeMap();
             if (this.Settings.ShowExpeditionProps && !covered) this.DrawExpeditionPropsLargeMap();
             if ((this.Settings.ShowExpeditionHeatmap || this.Settings.ShowExpeditionHeatmapMarkers) && !covered) this.DrawExpeditionHeatmapLargeMap();
@@ -909,13 +978,15 @@ namespace RunecraftHelper
                 this.expDetonators.Clear();
                 this.expActiveDetonatorId = 0;
                 this.expRoute.Clear();
+                this.expRoutePrimaries = new();
                 this.expSpinePts.Clear();
                 this.expSpineZs.Clear();
-                this.expSpineAnchorIdx.Clear();
+                this.expSpineAnchorIdx.Clear(); this.expSpineAnchorPos.Clear();
                 this.expRouteFingerprint = string.Empty;
                 this.expPlacedMax = 0;
                 this.expHudTotal = 0;
                 this.expHudRemaining = 0;
+                this.ExpRuneCustomReset();
                 this.expPlacedIds.Clear();
                 this.expGateFootprints.Clear();
 
@@ -933,7 +1004,7 @@ namespace RunecraftHelper
             var monoByAddr = new Dictionary<long, double>();
             var monoRewardByAddr = new Dictionary<long, double>();
             var monoSocketsByAddr = new Dictionary<long, int>();
-            var monoChainByAddr = new Dictionary<long, (int Waves, double Uplift, int RuneId)>();
+            var monoChainByAddr = new Dictionary<long, (int Waves, double Uplift, int RuneId, ulong Mask, bool Locked, bool Emp)>();
             var foreignMonos = new HashSet<long>();
             foreach (var mv in this.monolithViews)
             {
@@ -950,8 +1021,9 @@ namespace RunecraftHelper
 
                 // Chain SHAPE (waves + best propagatable uplift), kept separate from the ex value because the
                 // spine order is decided from it before any order exists. See RuneChainRouteUplift.
-                this.RuneChainRouteUplift(mv, out var mvRuneId, out var mvUplift);
-                monoChainByAddr[mv.EntityId] = (RuneChainWavesOf(mv), mvUplift, mvRuneId);
+                this.RuneChainRouteUplift(mv, out var mvRuneId, out var mvUplift, out var mvMask, out var mvLocked);
+                monoChainByAddr[mv.EntityId] = (RuneChainWavesOf(mv), mvUplift, mvRuneId, mvMask, mvLocked,
+                                                mv.RunesEmpowered);
             }
 
             // Pass 1: collect non-charge items + the detonator; charges go to a separate list (chained by Id).
@@ -1002,14 +1074,17 @@ namespace RunecraftHelper
                     float propRadius = this.ExpPropRadiusFor(path);
                     if (propRadius > 0f)
                     {
-                        this.expProps.Add((pos, propRadius));
+                        this.expProps.Add((pos, propRadius, this.ExpObjectSize(e)));
                         continue;
                     }
 
                     this.expPropUnmatched.Add(path);
                 }
 
-                if (path.Equals(ExpDetonatorPath, StringComparison.OrdinalIgnoreCase))
+                // PREFIX match: the campaign's Expedition encounter (Act 4, Plunder's Point) uses its own
+                // variant "ExpeditionDetonatorTreasureIsland" -- an exact match missed it and the planner
+                // (and its HUD Run button) never appeared there.
+                if (path.StartsWith(ExpDetonatorPath, StringComparison.OrdinalIgnoreCase))
                 {
                     if (!this.expDetonators.TryGetValue(e.Id, out var det))
                     {
@@ -1069,12 +1144,14 @@ namespace RunecraftHelper
                         keep = oldMono.Value;
                         keepReward = oldMono.Reward;
                         if (keepSockets <= 0) keepSockets = oldMono.Sockets;
-                        if (chain.Waves <= 0) chain = (oldMono.Waves, oldMono.Uplift, oldMono.RuneId);
+                        if (chain.Waves <= 0)
+                            chain = (oldMono.Waves, oldMono.Uplift, oldMono.RuneId, oldMono.RuneMask,
+                                     oldMono.RuneLocked, oldMono.Empowered);
                     }
 
                     this.expTargetCache[(long)e.Id] = new ExpCachedTarget(
                         pos, world, ExpKind.Monolith, "monolith", keep, 0f, chain.Waves, chain.Uplift, chain.RuneId,
-                        keepReward, keepSockets);
+                        keepReward, keepSockets, chain.Mask, chain.Locked, chain.Emp);
                     continue;
                 }
 
@@ -1315,13 +1392,15 @@ namespace RunecraftHelper
                 if (hadOne)
                 {
                     this.expRoute.Clear();
+                    this.expRoutePrimaries = new();
                     this.expSpinePts.Clear();
                     this.expSpineZs.Clear();
-                    this.expSpineAnchorIdx.Clear();
+                    this.expSpineAnchorIdx.Clear(); this.expSpineAnchorPos.Clear();
                     this.expRouteFingerprint = string.Empty;
                     this.expPlacedMax = 0;
                     this.expHudTotal = 0;
                     this.expHudRemaining = 0;
+                    this.ExpRuneCustomReset();
                     this.expPlacedIds.Clear();
                     lock (this.expResultLock) { this.expPendingResult = null; }
                     this.expComputing = false;
@@ -1584,19 +1663,77 @@ namespace RunecraftHelper
 
         // GameUi → [97][9][17][1] → ExplosiveCounter HUD widget. Present (and IsVisible) only while the
         // player is placing explosives at the detonator.
+        //
+        // The slot index under [103][10] is NOT stable: it was [17] on a Logbook map and [16] on a normal
+        // expedition (the HUD panel inserts/drops a sibling). So the last-but-one index is found by shape:
+        // the widget has 3 children and its counter row ([1][0][0]) holds the digits + undo button.
+        // NONE of the indices are stable: seen [103][10][17][1] (Logbook), [103][10][16][1] and
+        // [102][10][16][1] (normal expeditions). So the found path is cached and, on a miss, re-searched by
+        // shape over GameUi[a][b][c][1] — throttled, because outside an expedition the widget never exists.
+        private int[]? expWidgetPathCache;
+        private DateTime expWidgetNextSearchUtc;
+
         private bool TryGetExpeditionWidget(out IntPtr widget)
         {
             widget = IntPtr.Zero;
-            var node = Core.States.InGameStateObject.GameUi.Address;
-            if (node == IntPtr.Zero) return false;
-            foreach (var idx in ExpWidgetPath)
+            var root = Core.States.InGameStateObject.GameUi.Address;
+            if (root == IntPtr.Zero) return false;
+
+            var w = this.GetChildPath(root, this.expWidgetPathCache ?? ExpWidgetPath);
+            if (this.ExpLooksLikeDetonatorWidget(w))
             {
-                node = this.GetChild(node, idx);
-                if (node == IntPtr.Zero) return false;
+                widget = w;
+                return true;
             }
 
-            widget = node;
-            return true;
+            var now = DateTime.UtcNow;
+            if (!this.expHasDetonator || now < this.expWidgetNextSearchUtc) return false;
+            this.expWidgetNextSearchUtc = now.AddSeconds(2);
+
+            // Middle index has always been 10 so far; try it (and its neighbours) first, then everything.
+            int last = ExpWidgetPath[^1];
+            int na = this.ExpChildCount(root);
+            foreach (bool wide in new[] { false, true })
+            {
+                for (int a = 0; a < na; a++)
+                {
+                    var A = this.GetChild(root, a);
+                    int nb = Math.Min(this.ExpChildCount(A), 64);
+                    for (int b = 0; b < nb; b++)
+                    {
+                        bool near = b >= 9 && b <= 11;
+                        if (near == wide) continue;
+                        var B = this.GetChild(A, b);
+                        int nc = Math.Min(this.ExpChildCount(B), 64);
+                        for (int c = 0; c < nc; c++)
+                        {
+                            w = this.GetChild(this.GetChild(B, c), last);
+                            if (!this.ExpLooksLikeDetonatorWidget(w)) continue;
+                            this.expWidgetPathCache = new[] { a, b, c, last };
+                            widget = w;
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private int ExpChildCount(IntPtr addr)
+        {
+            if (addr == IntPtr.Zero) return 0;
+            if (!this.TryReadStdVector(addr + UiElementChildrenOffset, out var first, out var last)) return 0;
+            long n = ((long)last - (long)first) / 8;
+            return n is < 0 or > 4096 ? 0 : (int)n;
+        }
+
+        private bool ExpLooksLikeDetonatorWidget(IntPtr w)
+        {
+            if (w == IntPtr.Zero || this.ExpChildCount(w) != 3) return false;
+            if (this.GetChildPath(w, 0, 0) == IntPtr.Zero) return false;   // the "place explosives" hint label
+            var row = this.GetChildPath(w, ExpHudCounterRowPath);
+            return row != IntPtr.Zero && this.ExpChildCount(row) >= 2;
         }
 
         // Resolve the ExpeditionExplosiveController. Source priority, each candidate validated by
@@ -1759,6 +1896,7 @@ namespace RunecraftHelper
         {
             total = 0;
             placed = 0;
+            this.expPlacedPts.Clear();
             if (!this.TryGetExpeditionController(out var c)) return false;
             if (!this.TryGetExpPlacementState(c, out var state)) return false;
 
@@ -1772,7 +1910,80 @@ namespace RunecraftHelper
             }
 
             this.TryReadPlacedCount(state, out placed);
+            this.TryReadPlacedPoints(state, placed);
             return true;
+        }
+
+        // Grid cells of every charge placed for the active detonator, straight from the controller's placed
+        // vector ({i32 x, i32 y} per charge). Unlike the ExpeditionExplosive entities these never leave the
+        // awake bubble, so the MISS check below sees charges placed far behind the player too.
+        private readonly List<Vector2> expPlacedPts = new();
+
+        private void TryReadPlacedPoints(IntPtr state, int placed)
+        {
+            this.expPlacedPts.Clear();
+            if (placed <= 0 || placed > 64) return;
+            var first = this.ReadPtr(state + ExpPlacementPlacedVecOffset);
+            if (first == IntPtr.Zero) return;
+            var buf = new byte[placed * 8];
+            if (!ReadProcessMemory(this.processHandle, first, buf, (uint)buf.Length, out _)) return;
+            for (int i = 0; i < placed; i++)
+            {
+                int x = BitConverter.ToInt32(buf, i * 8), y = BitConverter.ToInt32(buf, (i * 8) + 4);
+                if (x <= 0 || y <= 0 || x > 100000 || y > 100000) { this.expPlacedPts.Clear(); return; }
+                this.expPlacedPts.Add(new Vector2(x + 0.5f, y + 0.5f));   // cell → centre, like entity GridPos
+            }
+        }
+
+        // Is the target at `pos` inside the blast of any placed charge, or of an exploding prop (Oil Derrick
+        // etc.) that a placed charge sets off? Game rule (ExpeditionExplosive_UpdateRangeStates): straight grid
+        // distance ≤ radius; live-checked 2026-12-21 -- 37.0 caught, 37.4 not. Props do not cascade (see
+        // ExpTriggeredProps): only a prop inside a CHARGE's blast fires.
+        private bool ExpTargetCaught(Vector2 pos, float radius)
+        {
+            float rr = (radius + 0.1f) * (radius + 0.1f);
+            bool InCharge(Vector2 q)
+            {
+                foreach (var p in this.expPlacedPts)
+                    if (Vector2.DistanceSquared(p, q) <= rr) return true;
+                foreach (var it in this.expItems)   // fallback when the controller vector is unreadable
+                    if (it.Kind == ExpKind.Charge && Vector2.DistanceSquared(it.Pos, q) <= rr) return true;
+                return false;
+            }
+
+            if (InCharge(pos)) return true;
+            foreach (var f in this.expProps)
+            {
+                if (Vector2.DistanceSquared(f.Pos, pos) > f.Radius * f.Radius) continue;
+                float reach = radius + 0.1f + f.Size;   // a charge sets the prop off from r + its object size
+                foreach (var p in this.expPlacedPts)
+                    if (Vector2.DistanceSquared(p, f.Pos) <= reach * reach) return true;
+                foreach (var it in this.expItems)
+                    if (it.Kind == ExpKind.Charge && Vector2.DistanceSquared(it.Pos, f.Pos) <= reach * reach) return true;
+            }
+
+            return false;
+        }
+
+        // Positioned object size (+0x1F8, grid; from the ObjectType archetype). The game adds it to the blast
+        // radius in its range test. 0 when unreadable / implausible.
+        private const int ExpPositionedSizeOffset = 0x1F8;
+
+        private float ExpObjectSize(Entity e)
+        {
+            if (!e.TryGetComponent<Positioned>(out var pc) || pc.Address == IntPtr.Zero) return 0f;
+            var b = new byte[1];
+            if (!ReadProcessMemory(this.processHandle, pc.Address + ExpPositionedSizeOffset, b, 1, out _)) return 0f;
+            return b[0] <= 30 ? b[0] : 0f;
+        }
+
+        // Planned charge i is down but a primary target it was planned to collect is still outside every blast.
+        private bool ExpPointHasMiss(int i, float radius)
+        {
+            if (i < 0 || i >= this.expRoutePrimaries.Count) return false;
+            foreach (var t in this.expRoutePrimaries[i])
+                if (!this.ExpTargetCaught(t.Pos, radius)) return true;
+            return false;
         }
 
         // Read the explosive-counter HUD's displayed number = explosives REMAINING (max − placed). RE path
@@ -1783,11 +1994,14 @@ namespace RunecraftHelper
         {
             remaining = 0;
             if (!this.TryGetExpeditionWidget(out var leaf)) return false;
-            for (int i = 0; i < 3; i++)
+            foreach (var idx in ExpHudCounterRowPath)
             {
-                leaf = this.GetChild(leaf, 0);
+                leaf = this.GetChild(leaf, idx);
                 if (leaf == IntPtr.Zero) return false;
             }
+
+            leaf = this.GetChild(leaf, 0);   // the digits, left of the undo button
+            if (leaf == IntPtr.Zero) return false;
 
             // Counter glyphs live at +0x4C0; fall back to the +0x390 duplicate if that's empty.
             // 0.5.5: -0x30 (was 0x4C0), same as NameWStringOffset -- these are two wstrings on the SAME
@@ -2009,7 +2223,7 @@ namespace RunecraftHelper
         // (seeded with the cluster point's own gain), so it's a strict free upgrade. Returns the chosen point + its
         // reach. `node`→c0 is already known reachable by the caller, so a valid answer always exists.
         private static Vector2 ExpMaxCoverPoint(ExpRouteInputs inp, bool[] captured, Vector2 node, Vector2 c0,
-                                                float r2, float effDist, out float reach)
+                                                float r2, float effDist, out float reach, Vector2? toward = null)
         {
             var data = inp.WalkData; int bpr = inp.Bpr; var doors = inp.Doors;
             var tPos = inp.TPos; var tW = inp.TW; int n = tPos.Count;
@@ -2051,6 +2265,25 @@ namespace RunecraftHelper
                 float rr = ExpReach(data, bpr, doors, node, p, effDist);
                 if (rr < 0f) continue;                             // must still be one hop from the chain
                 best = p; bestGain = g; reach = rr;
+            }
+
+            // CARRY IT FORWARD. Coverage alone leaves a lone marker's charge dead-on the marker (every point in
+            // its radius scores the same), so the chain head stops a whole radius short. Slide the point toward
+            // where the chain goes next for as long as the catch does not drop, the point stays walkable and the
+            // previous charge still reaches it -- the marker is then taken by the blast's EDGE and the next hop
+            // starts up to one radius further on (user report 2026-12-21: "charge right on the chest").
+            if (toward is Vector2 tw && Vector2.DistanceSquared(best, tw) > 1f)
+            {
+                var from0 = best;
+                for (int s = 1; s <= 20; s++)
+                {
+                    var q = Vector2.Lerp(from0, tw, s / 20f);
+                    if (ExpCoverGain(inp, captured, q, r2, out _) < bestGain - 1e-9) break;   // catch dropped → stop
+                    if (!ExpIsWalkable(data, bpr, doors, q)) continue;
+                    float rr = ExpReach(data, bpr, doors, node, q, effDist);
+                    if (rr < 0f) continue;
+                    best = q; reach = rr;
+                }
             }
 
             return best;
@@ -2271,21 +2504,32 @@ namespace RunecraftHelper
             // Rune chain: only the knobs that can change a monolith's routed weight. monoSum above already
             // reflects the (possibly chain-boosted) values, but the toggles/factors are included so flipping
             // one re-plans even when the sum happens to land the same.
-            var rc = (s.RuneChainEnabled && s.RuneChainAffectsRoute)
-                ? $"1,{s.RuneChainBaseMonsterEx:F2},{s.RuneChainPowerInChain},{s.RuneChainPowerFactor:F2}"
-                : "0";
+            string runePts = string.Empty;
+            if (this.ExpStrategyUsesRunes())
+            {
+                var pa = this.RunePointsById();
+                var pb = new System.Text.StringBuilder();
+                for (int i = 0; i < AllRuneNames.Length && i < pa.Length; i++) pb.Append((int)pa[i]).Append('.');
+                runePts = pb.ToString();
+            }
+
+            var rc = $"{(int)this.ExpActiveStrategy()}," + (this.ExpStrategyUsesRunes()
+                ? $"1,{runePts},{s.RuneAnchorMinPoints},{s.RuneChainPowerInChain},{s.RuneChainPowerFactor:F2}"
+                : "0") + (this.ExpActiveStrategy() == ExpStrategy.ChaosChestRush
+                ? $",{this.priceCache.DivineToExaltedRate:F0}"   // the 1-div monolith bar moves with the rate
+                : string.Empty);
 
             // Exploding props: the COUNT and the radii actually matched this scan. Both halves matter -- editing
             // a rule changes the radii (and can drop a prop out entirely), and walking into a new zone changes
             // which props are in range, so the plan has to be recomputed in either case.
             double propR = 0.0;
-            foreach (var f in this.expProps) propR += f.Radius;
+            foreach (var f in this.expProps) propR += f.Radius + f.Size;
 
-            return $"{s.ExpPlacementDistancePct}|{s.ExpBlastRadiusPct}|{s.ExpMonolithMinEx}|" +
+            return $"{s.ExpPlacementDistancePct}|{s.ExpBlastRadiusPct}|{s.MonolithRewardsMinExalted}|" +
                    $"{s.ExpMonolithMinSockets}|{this.expProps.Count},{propR:F0}|" +
                    $"{wb}|{mb}|{monoN}|{monoSum:F0}|{anchor.X:F0},{anchor.Y:F0}|" +
                    $"{this.ExpEffectiveTotal()}|{this.expCtrlResolved}|{this.expHasDetonator}|" +
-                   $"{s.ExpMinMarkersPerSpareCharge}|{bb}|{rb}|{rc}";
+                   $"{s.ExpMinMarkersPerSpareCharge}|{bb}|{rb}|{rc}|{this.ExpRuneCustomFingerprint()}";
         }
 
         // Total charges to plan for: controller count if resolved → else the HUD-counter total (remaining +
@@ -2325,13 +2569,16 @@ namespace RunecraftHelper
                 ReachCutoff = this.ExpCurrentIsNormal(),
                 // Normal Expedition: always treat as 1 (any covered marker earns the spare charge) — the
                 // density knob is a Grand-only control and hidden in the UI on normal maps. Grand uses the slider.
-                MinMarkers = ExpIsGrand(this.expHasDetonator ? this.ExpEffectiveTotal() : 0)
+                // Rush: a leftover charge is worth one plain currency chest on its own.
+                MinMarkers = ExpIsGrand(this.expHasDetonator ? this.ExpEffectiveTotal() : 0) &&
+                             this.ExpActiveStrategy() != ExpStrategy.ChaosChestRush
                     ? Math.Max(1, s.ExpMinMarkersPerSpareCharge)
                     : 1,
-                ChainOrder = s.RuneChainEnabled && s.RuneChainAffectsRoute,
-                ChainBaseEx = s.RuneChainBaseMonsterEx,
+                ChainOrder = this.ExpStrategyUsesRunes(),
+                ChainBaseEx = (float)(100.0 * RunePointValue),
                 Log = s.ExpLogPlanner ? new List<string>() : null,
             };
+            this.ExpFillRuneInputs(inp);
 
             // Copied, not referenced: the planner runs on a background Task and the scan keeps rewriting
             // this.expProps every frame.
@@ -2339,6 +2586,7 @@ namespace RunecraftHelper
             {
                 inp.PropPos.Add(f.Pos);
                 inp.PropRadius.Add(f.Radius);
+                inp.PropSize.Add(f.Size);
             }
 
             // Gate-aware doors: a BLOCKED blocker is a true wall for the planner. LineWalker.BuildDoorOverrideMap
@@ -2402,7 +2650,7 @@ namespace RunecraftHelper
             {
                 ExpLog(inp, $"exploding props: {this.expProps.Count}");
                 foreach (var f in this.expProps)
-                    ExpLog(inp, $"  prop ({f.Pos.X:F0},{f.Pos.Y:F0}) r={f.Radius:F0} " +
+                    ExpLog(inp, $"  prop ({f.Pos.X:F0},{f.Pos.Y:F0}) r={f.Radius:F0} size={f.Size:F0} " +
                                 $"· {ExpCountUncoveredRaw(inp, f.Pos, f.Radius)} routed target(s) inside it");
             }
 
@@ -2420,11 +2668,37 @@ namespace RunecraftHelper
         private void ExpFillRouteTargets(ExpRouteInputs inp, float markerBaseline, bool sentinelWorthwhile)
         {
             var s = this.Settings;
+            var strategy = this.ExpActiveStrategy();
+            bool rush = strategy == ExpStrategy.ChaosChestRush;
+            bool runesRoute = this.ExpStrategyUsesRunes();
+            var runePts = this.RunePointsById();
+            ulong seenOnRoute = 0UL;
+            if (s.ExpStrategy == ExpStrategy.Auto)
+            {
+                this.ExpAutoStrategy(out var autoWhy);
+                ExpLog(inp, $"[strategy] {strategy} (auto: {autoWhy})");
+            }
+            else
+                ExpLog(inp, $"[strategy] {strategy}" + (s.ExpStrategy != strategy ? $" (picked {s.ExpStrategy}, not a Grand map)" : string.Empty));
             var monoIdx = new List<int>();   // positions of the monolith targets, for the rune fallback below
             bool anyWorthTheWalk = false;    // did ANY monolith clear the VALUE gate (not the size one)?
             int foreignSkipped = 0, outOfReach = 0;
-            foreach (var t in this.expTargetCache.Values)
+            // Runes window "Customize": the player decided which monoliths the tour visits and in what order.
+            bool custom = runesRoute && this.expRuneCustom;
+            if (custom)
             {
+                var forced = new List<long>();
+                foreach (var key in this.expRuneOrder)
+                    if (this.expRuneInclude.Contains(key)) forced.Add(key);
+                inp.ForcedOrder = forced;
+                inp.FinaleKey = this.expRuneInclude.Contains(this.expRuneFinale) ? this.expRuneFinale : 0;
+                ExpLog(inp, $"[custom] player order: {string.Join(" → ", forced)}" +
+                            (inp.FinaleKey != 0 ? $", finale {inp.FinaleKey}" : string.Empty));
+            }
+
+            foreach (var kvT in this.expTargetCache)
+            {
+                var t = kvT.Value;
                 // Another encounter's target (several expeditions per map): never route the chain to it.
                 if (!this.ExpOwnedByActive(t.Pos)) { foreignSkipped++; continue; }
                 if (!ExpWithinReach(inp, t.Pos)) { outOfReach++; continue; }
@@ -2456,10 +2730,49 @@ namespace RunecraftHelper
                     // per socket, and those waves carry every rune propagated before them, so the big one is
                     // where the whole chain cashes out. Dropping it for a cheap recipe leaves the accumulated
                     // runes with little to multiply -- which is why it is an anchor on its size alone.
-                    if (t.Value > 0)
+                    if (custom)
+                    {
+                        // The player's list decides: ticked = an anchor, whatever the gates say; unticked =
+                        // an en-route pickup at most. A monolith with no useful rune still needs SOME weight
+                        // to stay in the target set, hence the floor of 1.
+                        w = Math.Max(t.Value, 1.0);
+                        primary = this.expRuneInclude.Contains(kvT.Key);
+                        if (primary) anyWorthTheWalk = true;
+                        ExpLog(inp, $"[gate] monolith {kvT.Key} ({t.Pos.X:F0},{t.Pos.Y:F0}) ⇒ " +
+                                    (primary ? "ANCHOR (player list)" : "pickup only (unticked in player list)"));
+                    }
+                    else if (t.Value > 0 && rush)
+                    {
+                        // Rush: t.Value is already 0 below one Divine (ExpMonolithRouteValue), so anything
+                        // left here is worth the detour outright, whatever the min-ex / size gates say.
+                        w = t.Value;
+                        primary = true;
+                        anyWorthTheWalk = true;
+                        ExpLog(inp, $"[gate] monolith ({t.Pos.X:F0},{t.Pos.Y:F0}) reward {t.Reward:F0} ex ≥ 1 div ⇒ ANCHOR (rush)");
+                    }
+                    else if (t.Value > 0 && runesRoute)
+                    {
+                        // Runes: the detour is worth it for a RUNE, judged in points (0-100) -- the recipe price
+                        // plays no part in this strategy. Size stays the second way in, as below.
+                        w = t.Value;
+                        double pts = t.RuneId >= 0 && t.RuneId < runePts.Length ? runePts[t.RuneId] : 0.0;
+                        bool worthTheWalk = t.RuneId >= 0 && pts >= s.RuneAnchorMinPoints;
+                        bool bigEnough = s.ExpMonolithMinSockets > 0 && t.Sockets >= s.ExpMonolithMinSockets;
+                        if (worthTheWalk) anyWorthTheWalk = true;
+                        primary = worthTheWalk || bigEnough;
+                        string runeName = t.RuneId >= 0 && t.RuneId < AllRuneNames.Length ? AllRuneNames[t.RuneId] : "-";
+                        ExpLog(inp, $"[gate] monolith ({t.Pos.X:F0},{t.Pos.Y:F0}) best rune {runeName} {pts:F0} pts" +
+                                    (t.RuneLocked ? " (committed)" : string.Empty) + $", {t.Sockets} sockets ⇒ " +
+                                    (primary
+                                        ? "ANCHOR (" + (worthTheWalk ? $"≥ {s.RuneAnchorMinPoints} pts" : string.Empty) +
+                                          (worthTheWalk && bigEnough ? ", " : string.Empty) +
+                                          (bigEnough ? $"≥ {s.ExpMonolithMinSockets} sockets" : string.Empty) + ")"
+                                        : "pickup only (under both gates)"));
+                    }
+                    else if (t.Value > 0)
                     {
                         w = t.Value;
-                        bool worthTheWalk = t.Value >= s.ExpMonolithMinEx;
+                        bool worthTheWalk = t.Value >= s.MonolithRewardsMinExalted;
                         bool bigEnough = s.ExpMonolithMinSockets > 0 && t.Sockets >= s.ExpMonolithMinSockets;
                         if (worthTheWalk) anyWorthTheWalk = true;
                         primary = worthTheWalk || bigEnough;
@@ -2470,7 +2783,7 @@ namespace RunecraftHelper
                         ExpLog(inp, $"[gate] monolith ({t.Pos.X:F0},{t.Pos.Y:F0}) recipe {t.Reward:F0} ex, " +
                                     $"with rune {t.Value:F0} ex, {t.Sockets} sockets ⇒ " +
                                     (primary
-                                        ? "ANCHOR (" + (worthTheWalk ? $"≥ {s.ExpMonolithMinEx:F0} ex" : string.Empty) +
+                                        ? "ANCHOR (" + (worthTheWalk ? $"≥ {s.MonolithRewardsMinExalted:F0} ex" : string.Empty) +
                                           (worthTheWalk && bigEnough ? ", " : string.Empty) +
                                           (bigEnough ? $"≥ {s.ExpMonolithMinSockets} sockets" : string.Empty) + ")"
                                         : "pickup only (under both gates)"));
@@ -2483,21 +2796,43 @@ namespace RunecraftHelper
                     // drop is completely different / useless), so height weights must NOT leak in and send the route
                     // chasing them. In Grand, value markers by their reward-icon profile instead (reward-chest icons
                     // get their profile weight; inert flags fall to the catch-all default and stay negligible).
-                    w = inp.MarkerCoverageMode
-                        ? this.ExpMarkerTierWeight(ExpMarkerPoleOffset(t), markerBaseline, out _)
-                        : this.ExpEffectiveRewardWeight(t.Info);
+                    if (rush)
+                    {
+                        // Rush (Grand only): the "Currency (rare)" chests ARE the run -- route drivers. Plain
+                        // "Currency" chests are secondary (spare charges only); every other reward type is
+                        // ignored. Weight from the target profile, but never 0: the strategy, not a profile
+                        // slider, decides that these are collected.
+                        if (string.Equals(t.Info, ExpChaosChestIcon, StringComparison.Ordinal))
+                        {
+                            w = Math.Max(1.0, this.ExpEffectiveRewardWeight(t.Info));
+                            primary = true;
+                        }
+                        else if (string.Equals(t.Info, ExpRushSpareChestIcon, StringComparison.Ordinal))
+                        {
+                            // Secondary: never steers the route, only soaks up charges left over after it.
+                            w = Math.Max(1.0, this.ExpEffectiveRewardWeight(t.Info));
+                        }
+                    }
+                    else
+                    {
+                        w = inp.MarkerCoverageMode
+                            ? this.ExpMarkerTierWeight(ExpMarkerPoleOffset(t), markerBaseline, out _)
+                            : this.ExpEffectiveRewardWeight(t.Info);
+                    }
                 }
                 else if (t.Kind == ExpKind.Sentinel)
                 {
                     // Ranked strictly above a logbook flag so, under budget pressure, the flag is dropped before the
                     // buff (the buff empowers ALL the double flags at once). Primary route driver, Normal only.
-                    if (sentinelWorthwhile) { w = s.ExpMarkerWeightLogbook * 1.5 + 1; primary = true; }
+                    // Grand: never (MarkerCoverageMode is the Normal-expedition flag).
+                    if (sentinelWorthwhile && !rush && inp.MarkerCoverageMode) { w = s.ExpMarkerWeightLogbook * 1.5 + 1; primary = true; }
                 }
                 else if (t.Kind == ExpKind.Remnant)
                 {
                     // Relic value = Σ(+ weights) − Σ(− weights) from the active buff profile. Net > 0 → a beneficial
                     // relic worth routing the blast through (a primary driver, like a monolith); ≤ 0 → ignored.
-                    double net = this.ExpRelicNetWeight(t.Info);
+                    // Grand (!MarkerCoverageMode): relics are not routed at all, in any strategy.
+                    double net = rush || !inp.MarkerCoverageMode ? 0.0 : this.ExpRelicNetWeight(t.Info);
                     if (net > 0) { w = net; primary = true; }
                 }
 
@@ -2508,11 +2843,21 @@ namespace RunecraftHelper
                 inp.TW.Add(w);
                 inp.TPrimary.Add(primary);
                 inp.TSentinel.Add(t.Kind == ExpKind.Sentinel);
+                inp.TKey.Add(kvT.Key);
                 inp.TWaves.Add(t.Waves);
-                inp.TUplift.Add(t.Uplift);
-                inp.TRuneId.Add(t.RuneId);
-                inp.TReward.Add(t.Kind == ExpKind.Monolith ? t.Reward : w);
+                // Strategies that leave runes out must not let the chain shape steer anything either.
+                inp.TUplift.Add(runesRoute ? t.Uplift : 0.0);
+                inp.TRuneId.Add(runesRoute ? t.RuneId : -1);
+                inp.TRuneMask.Add(runesRoute ? t.RuneMask : 0UL);
+                inp.TRuneLocked.Add(runesRoute && t.RuneLocked);
+                inp.TEmpowered.Add(runesRoute && t.Empowered);
+                if (runesRoute && t.RuneLocked) seenOnRoute |= t.RuneMask;
+                // Runes strategy: recipe prices are not part of the score -- only the chain is.
+                inp.TReward.Add(t.Kind == ExpKind.Monolith ? (runesRoute ? 0.0 : t.Reward) : w);
             }
+
+            // Runes committed on monoliths this plan does NOT route to are spent: seed every order with them.
+            inp.ChainSeedMask = runesRoute ? this.runeChainLockedMask & ~seenOnRoute : 0UL;
 
             if (foreignSkipped > 0 || outOfReach > 0)
                 ExpLog(inp, $"[encounter] {this.expDetonators.Count} detonator(s) on the map; skipped " +
@@ -2533,7 +2878,7 @@ namespace RunecraftHelper
             // monolith, and that must not be read as "this map has something worth walking to, no need to
             // collect runes" -- it would leave the chain ending on a big monolith with nothing propagated
             // into it.
-            if (!anyWorthTheWalk && monoIdx.Count > 0)
+            if (!anyWorthTheWalk && monoIdx.Count > 0 && !rush)
             {
                 // Promote the ones that actually CARRY a rune, not every monolith on the map. Walking the whole
                 // field costs charges, and charges are what the chain reorder needs to work with: in the sim's
@@ -2547,7 +2892,9 @@ namespace RunecraftHelper
                 // plan is still built rather than being empty for want of a better reason to walk.
                 var promote = withRunes.Count > 0 ? withRunes : monoIdx;
                 foreach (var i in promote) inp.TPrimary[i] = true;
-                ExpLog(inp, $"[fallback] nothing on this map is worth ≥ {s.ExpMonolithMinEx:F0} ex — promoted " +
+                ExpLog(inp, "[fallback] nothing on this map is worth ≥ " +
+                            (runesRoute ? $"{s.RuneAnchorMinPoints} pts" : $"{s.MonolithRewardsMinExalted:F0} ex") +
+                            " — promoted " +
                             $"{promote.Count} of {monoIdx.Count} " +
                             $"monolith(s) to route drivers ({(withRunes.Count > 0 ? "the rune carriers" : "all of " +
                             "them; none carries a rune")}), so the run still collects runes");
@@ -2613,10 +2960,243 @@ namespace RunecraftHelper
         // best JOINT (reward + propagated rune) recipe instead of the reward alone, so a monolith that can
         // seed a strong chain can outrank a slightly pricier one that cannot. Upper bound — the true chain
         // value depends on the detonation order, which the router only fixes later. Off ⇒ reward price.
-        private double ExpMonolithRouteValue(MonoView mv) =>
-            (this.Settings.RuneChainEnabled && this.Settings.RuneChainAffectsRoute)
-                ? Math.Max(mv.Best, mv.BestCombined)
-                : mv.Best;
+        //
+        // The strategy decides what counts: Monoliths = reward only, Runes = the propagated rune only (points
+        // × waves on the route scale), ChaosChestRush = the reward, and only once it reaches a Divine (anything
+        // cheaper is not worth a charge that could open a chest instead).
+        private double ExpMonolithRouteValue(MonoView mv)
+        {
+            switch (this.ExpActiveStrategy())
+            {
+                case ExpStrategy.Runes:
+                    return this.ExpStrategyUsesRunes() ? mv.ChainBestEx : 0.0;
+                case ExpStrategy.ChaosChestRush:
+                    double div = this.priceCache.DivineToExaltedRate;
+                    return div > 0 && mv.Best >= div ? mv.Best : 0.0;
+                default:
+                    return mv.Best;
+            }
+        }
+
+        // The strategy in force on THIS map: Chaos chest rush only exists on a Grand expedition (the reward
+        // chests are told apart by their icon there; normal maps have height-tiered flags instead), so on any
+        // other map it runs as Monoliths. A retired / unknown saved value (2 = the old Runes + Monoliths) also
+        // reads as Monoliths.
+        private ExpStrategy ExpActiveStrategy()
+        {
+            var st = this.Settings.ExpStrategy;
+            if (st == ExpStrategy.Auto) st = this.ExpAutoStrategy(out _);
+            if (st != ExpStrategy.Monoliths && st != ExpStrategy.Runes && st != ExpStrategy.ChaosChestRush)
+                return ExpStrategy.Monoliths;
+            if (st == ExpStrategy.ChaosChestRush && !this.ExpCurrentIsGrand())
+                return ExpStrategy.Monoliths;
+            return st;
+        }
+
+        private static readonly ExpStrategy[] ExpStrategyOrder =
+            { ExpStrategy.Auto, ExpStrategy.Monoliths, ExpStrategy.Runes, ExpStrategy.ChaosChestRush };
+
+        private string ExpStrategyName(ExpStrategy st) => st switch
+        {
+            ExpStrategy.Auto => this.L("exp.strategy_auto", "Auto"),
+            ExpStrategy.Runes => this.L("exp.strategy_runes", "Runes"),
+            ExpStrategy.ChaosChestRush => this.L("exp.strategy_chaos_rush", "Chaos chest rush"),
+            _ => this.L("exp.strategy_monoliths", "Monoliths"),
+        };
+
+        // Shared by the settings page and the HUD. `live` = inside an expedition: Auto previews what it
+        // resolved to ("Auto: Runes"), and hovering shows why.
+        private void DrawExpStrategyCombo(string label, bool live)
+        {
+            var s = this.Settings;
+            string preview = this.ExpStrategyName(s.ExpStrategy);
+            string why = string.Empty;
+            if (live && s.ExpStrategy == ExpStrategy.Auto)
+            {
+                var pick = this.ExpAutoStrategy(out why);
+                preview += ": " + this.ExpStrategyName(pick);
+            }
+            else if (live && s.ExpStrategy != this.ExpActiveStrategy())
+            {
+                preview += " → " + this.ExpStrategyName(this.ExpActiveStrategy());   // rush on a normal map
+            }
+
+            if (ImGui.BeginCombo(label, preview))
+            {
+                foreach (var st in ExpStrategyOrder)
+                {
+                    if (ImGui.Selectable(this.ExpStrategyName(st), st == s.ExpStrategy))
+                        s.ExpStrategy = st;
+                    if (st == s.ExpStrategy) ImGui.SetItemDefaultFocus();
+                }
+
+                ImGui.EndCombo();
+            }
+
+            if (why.Length > 0 && ImGui.IsItemHovered())
+                ImGui.SetTooltip(why);
+        }
+
+        // ── Auto strategy ────────────────────────────────────────────────────────────────────────────────
+        // Picks a strategy from what THIS map holds, in the order of ExpAutoTopRunePoints & co (settings):
+        //   1. Runes     -- a monolith can spread a top rune AND a different monolith is big enough to be the
+        //                   finale the runes stack for (the waves the chain multiplies are mostly its).
+        //   2. Monoliths -- a monolith's best reward reaches the Divine bar.
+        //   3. Chaos chest rush on Grand; Monoliths on a normal expedition (rush does not exist there).
+        // Reads only the monolith scan (never the active strategy), so it cannot recurse. Cached per scan:
+        // monolithViews is replaced, not mutated, every scan, so the reference is the cache key.
+        private object? expAutoKeyViews;
+        private string expAutoKeyCfg = string.Empty;
+        private ExpStrategy expAutoPick = ExpStrategy.Monoliths;
+        private string expAutoReason = string.Empty;
+
+        private ExpStrategy ExpAutoStrategy(out string reason)
+        {
+            var s = this.Settings;
+            bool grand = this.ExpCurrentIsGrand();
+            double div = this.priceCache.DivineToExaltedRate;
+            string cfg = $"{s.ExpAutoTopRunePoints}|{s.ExpAutoFinaleSockets}|{s.ExpAutoRewardMinDiv:F2}|{grand}|" +
+                         $"{div:F0}|{this.expActiveDetonatorId}|{this.runePointsCache?.GetHashCode() ?? 0}";
+            if (ReferenceEquals(this.expAutoKeyViews, this.monolithViews) && cfg == this.expAutoKeyCfg)
+            {
+                reason = this.expAutoReason;
+                return this.expAutoPick;
+            }
+
+            var pts = this.RunePointsById();
+            long topMono = 0, bigMono = 0;
+            int bigCount = 0;
+            double topPts = 0, bestReward = 0;
+            string topRune = string.Empty;
+            int bestSockets = 0;
+            foreach (var mv in this.monolithViews)
+            {
+                if (mv.IsForeign) continue;
+                if (mv.HasPos && this.expHasDetonator && !this.ExpOwnedByActive(mv.GridPos)) continue;
+
+                bestReward = Math.Max(bestReward, mv.Best);
+                if (mv.HoleCount >= s.ExpAutoFinaleSockets) { bigCount++; bigMono = mv.EntityId; }
+                bestSockets = Math.Max(bestSockets, mv.HoleCount);
+
+                double p = this.ExpAutoBestRunePoints(mv, pts, out var rune);
+                if (p > topPts) { topPts = p; topRune = rune; topMono = mv.EntityId; }
+            }
+
+            // The finale must be ANOTHER monolith: a rune on the big one itself buffs only its own waves.
+            bool topRuneOk = topPts >= s.ExpAutoTopRunePoints;
+            bool finaleOk = bigCount >= 2 || (bigCount == 1 && bigMono != topMono);
+            ExpStrategy pick;
+            if (topRuneOk && finaleOk)
+            {
+                pick = ExpStrategy.Runes;
+                reason = $"{topRune} {topPts:F0} pts + {bestSockets}-socket finale";
+            }
+            else if (div > 0 && bestReward >= s.ExpAutoRewardMinDiv * div)
+            {
+                pick = ExpStrategy.Monoliths;
+                reason = $"reward {bestReward / div:F1} div ≥ {s.ExpAutoRewardMinDiv:0.#} div";
+            }
+            else if (grand)
+            {
+                pick = ExpStrategy.ChaosChestRush;
+                reason = div > 0 ? $"best reward {bestReward / div:F1} div < {s.ExpAutoRewardMinDiv:0.#} div" : "no Divine rate";
+            }
+            else
+            {
+                pick = ExpStrategy.Monoliths;
+                reason = "normal expedition (no chest rush)";
+            }
+
+            if (!(topRuneOk && finaleOk) && pick != ExpStrategy.Runes)
+                reason += topRuneOk ? $"; no {s.ExpAutoFinaleSockets}+ finale" : $"; no rune ≥ {s.ExpAutoTopRunePoints} pts";
+
+            this.expAutoKeyViews = this.monolithViews;
+            this.expAutoKeyCfg = cfg;
+            this.expAutoPick = pick;
+            this.expAutoReason = reason;
+            return pick;
+        }
+
+        // Settings-page section for the Auto conditions (shown only while Auto is selected).
+        private void DrawExpAutoConditions()
+        {
+            var s = this.Settings;
+            ImGui.Indent();
+            ImGui.TextDisabled(this.L("exp.auto_caption", "Auto picks, in this order:"));
+
+            ImGui.TextUnformatted(this.L("exp.auto_runes", "1. Runes, if a monolith can spread a rune of at least"));
+            ImGui.SetNextItemWidth(160f);
+            if (ImGui.SliderInt(this.L("exp.auto_top_rune", "points (top rune)") + "##autorune", ref s.ExpAutoTopRunePoints, 0, 100))
+                s.ExpAutoTopRunePoints = Math.Clamp(s.ExpAutoTopRunePoints, 0, 100);
+            ImGui.SetNextItemWidth(160f);
+            if (ImGui.SliderInt(this.L("exp.auto_finale", "sockets on another monolith (finale)") + "##autofinale", ref s.ExpAutoFinaleSockets, 1, 12))
+                s.ExpAutoFinaleSockets = Math.Clamp(s.ExpAutoFinaleSockets, 1, 12);
+
+            ImGui.TextUnformatted(this.L("exp.auto_monoliths", "2. Else Monoliths, if a monolith reward is worth at least"));
+            ImGui.SetNextItemWidth(160f);
+            if (ImGui.InputFloat(this.L("exp.auto_reward_div", "Divine") + "##autodiv", ref s.ExpAutoRewardMinDiv, 0.5f, 1f, "%.1f"))
+                s.ExpAutoRewardMinDiv = Math.Clamp(s.ExpAutoRewardMinDiv, 0f, 1000f);
+
+            ImGui.TextUnformatted(this.L("exp.auto_rush", "3. Else Chaos chest rush (Grand) / Monoliths (normal expedition)."));
+            ImGui.Unindent();
+        }
+
+        // The strongest rune (raw points) this monolith could spread: the committed one if a recipe is locked,
+        // else the best over its offers' gold sockets. Strategy-independent twin of RuneChainRouteUplift.
+        private double ExpAutoBestRunePoints(MonoView v, double[] pts, out string rune)
+        {
+            rune = string.Empty;
+            if (v.GlowSockets.Count == 0 || !RuneChainHighlightActive(v)) return 0.0;
+            var locked = this.RuneChainLockedRune(v);
+            if (!string.IsNullOrEmpty(locked))
+            {
+                rune = locked;
+                int id = RuneChainIdOf(locked);
+                return id >= 0 && id < pts.Length ? pts[id] : 0.0;
+            }
+
+            double best = 0.0;
+            foreach (var rec in v.Offered)
+            {
+                if (rec.runeIdx == null) continue;
+                foreach (var g in v.GlowSockets)
+                {
+                    if (g < 0 || g >= rec.runeIdx.Count) continue;
+                    var name = this.RuneNameByIndex(rec.runeIdx[g]);
+                    if (name == null) continue;
+                    int id = RuneChainIdOf(name);
+                    double p = id >= 0 && id < pts.Length ? pts[id] : 0.0;
+                    if (p > best) { best = p; rune = name; }
+                }
+            }
+
+            return best;
+        }
+
+        // Does the rune chain enter routing (monolith value, uplift, detonation order) under this strategy?
+        private bool ExpStrategyUsesRunes()
+        {
+            var s = this.Settings;
+            if (!s.RuneChainEnabled || !s.RuneChainAffectsRoute) return false;
+            return this.ExpActiveStrategy() == ExpStrategy.Runes;
+        }
+
+        // Rune tables for the order search: uplift per rune id, Power's id and factor. Shared with the Sim.
+        private void ExpFillRuneInputs(ExpRouteInputs inp)
+        {
+            var pts = this.RunePointsById();
+            inp.RuneUplift = new double[pts.Length];
+            for (int i = 0; i < pts.Length; i++) inp.RuneUplift[i] = pts[i] / 100.0;
+            inp.PowerFactor = Math.Max(1f, this.Settings.RuneChainPowerFactor);
+            inp.PowerRuneId = RuneChainIdOf(RuneChainPowerName);
+        }
+
+        // Does the recipe reward price count toward a monolith's value under this strategy?
+        private bool ExpStrategyUsesReward() => this.ExpActiveStrategy() != ExpStrategy.Runes;
+
+        private const string ExpChaosChestIcon = "RewardChestCurrencyRare";
+        // Rush leftovers: once every rare chest is on the route, spare charges go to the plain currency chests.
+        private const string ExpRushSpareChestIcon = "RewardChestCurrency";
 
         // Kick the heavy A* planner onto a Task (the UI froze when it ran inline on "Run"). The result is
         // published into expPendingResult and applied on the next planner frame (ApplyPendingRouteResult).
@@ -2657,8 +3237,9 @@ namespace RunecraftHelper
             this.expSpinePts.AddRange(res.SpinePts);
             this.expSpineZs.Clear();
             this.expSpineZs.AddRange(res.SpineZs);
-            this.expSpineAnchorIdx.Clear();
+            this.expSpineAnchorIdx.Clear(); this.expSpineAnchorPos.Clear();
             this.expSpineAnchorIdx.AddRange(res.SpineAnchorIdx);
+            this.expSpineAnchorPos.AddRange(res.SpineAnchorPos);
             this.expRouteWeight = res.Weight;
             this.expRouteCovered = res.Covered;
             this.expRouteTargets = res.Targets;
@@ -2669,6 +3250,9 @@ namespace RunecraftHelper
             this.expLastAStarHits = res.AStarHits;
             this.expLastPhase = res.Phase;
             this.expComputing = false;
+            this.expPlannedAnchorKeys = res.AnchorKeys;
+            this.expPlannedMissed = res.MissedKeys;
+            this.expRoutePrimaries = res.PointPrimaries;
 
             if (res.Log != null)
             {
@@ -2797,10 +3381,16 @@ namespace RunecraftHelper
             var fp = inp.PropPos;
             if (fp.Count == 0) return null;
 
+            // Range = our radius + the prop's object size (game rule, see expProps). r2 is the squared radius.
+            float r = MathF.Sqrt(r2);
+            var sizes = inp.PropSize;
             List<int>? fired = null;
             for (int i = 0; i < fp.Count; i++)
-                if (ExpDistSq(pos, fp[i]) <= r2)
+            {
+                float reach = r + (i < sizes.Count ? sizes[i] : 0f);
+                if (ExpDistSq(pos, fp[i]) <= reach * reach)
                     (fired ??= new List<int>()).Add(i);
+            }
 
             return fired;
         }
@@ -2974,6 +3564,55 @@ namespace RunecraftHelper
                     }
                 }
 
+                // OFF-POLYLINE prop assist: an exploding prop whose own blast takes the anchor can be set off from
+                // anywhere within (our radius + its object size) of it -- and that ring often lies BESIDE the spine,
+                // not on it. Live 2026-12-21 (Stagnant Basin): the derrick sat 47 off the nearest reachable spine
+                // cell (limit 43), so the placer bridged past it and paid a separate charge at the monolith, while a
+                // point 42 from the derrick, 100 from the previous charge, took monolith + chest at once. Sample
+                // that ring; a reachable, walkable point that covers at least as much as the best spine cell wins
+                // (it is reached a hop EARLIER, which is the whole saving when no spine cell covered at all).
+                if (inp.PropPos.Count > 0)
+                {
+                    float r = MathF.Sqrt(r2);
+                    for (int k = 0; k < inp.PropPos.Count; k++)
+                    {
+                        var pp = inp.PropPos[k];
+                        float pr = inp.PropRadius[k];
+                        if (ExpDistSq(pp, anchorPos) > pr * pr) continue;              // this prop can't take the anchor
+                        float ring = (r + (k < inp.PropSize.Count ? inp.PropSize[k] : 0f)) * 0.97f;
+                        const int Seg = 24;
+                        for (int s = 0; s <= Seg; s++)
+                        {
+                            // s == Seg: the ring point straight toward the chain head (shortest hop).
+                            Vector2 dir;
+                            if (s < Seg) { double a = 2.0 * Math.PI * s / Seg; dir = new Vector2((float)Math.Cos(a), (float)Math.Sin(a)); }
+                            else { var d0 = node - pp; float l0 = d0.Length(); if (l0 < 1e-3f) continue; dir = d0 / l0; }
+                            var p = pp + (dir * ring);
+                            if (!ExpIsWalkable(data, bpr, doors, p)) continue;
+                            var pFired = ExpTriggeredProps(inp, p, r2);
+                            if (!ExpPropCovers(inp, pFired, anchorPos) && ExpDistSq(p, anchorPos) > r2) continue;
+                            double cov = ExpCoverGain(inp, captured, p, r2, out _);
+                            if (cov <= bestScore - 1e-6 && bestJ >= 0) continue;       // spine cell already as good
+                            float rr = ExpReach(data, bpr, doors, node, p, effDist);
+                            if (rr < 0f) continue;
+
+                            // Resume the sweep from the spine cell nearest this point (forward of the head only).
+                            int nj = -1; float nd = float.MaxValue;
+                            for (int j = nodeIdx + 1; j < M; j++)
+                            {
+                                float dj = ExpDistSq(pts[j], p);
+                                if (dj < nd) { nd = dj; nj = j; }
+                            }
+                            if (nj < 0) continue;
+                            if (cov > bestScore + 1e-6 || bestJ < 0 || (Math.Abs(cov - bestScore) <= 1e-6 && nj > bestJ))
+                            {
+                                bestScore = cov; bestReach = rr; bestP = p; bestJ = nj;
+                                bestPZ = zs[nj];
+                            }
+                        }
+                    }
+                }
+
                 if (bestJ >= 0)
                 {
                     double anchorW = at >= 0 ? inp.TW[at] : 0;
@@ -2984,6 +3623,16 @@ namespace RunecraftHelper
                     int adv = 0;
                     while (ai < ordered.Count && (anchorTgt[ai] < 0 || captured[anchorTgt[ai]])) { ai++; adv++; }
                     if (adv > 1) ExpLog(inp, $"    (one blast covered {adv} anchors)");
+
+                    // RE-ROUTE the tail from where the charge actually is. The spine was built THROUGH every anchor's
+                    // own cell, but a covered anchor is never walked to -- the charge took it from the edge, or
+                    // through an exploding prop from far off the line. Following the old line anyway walks out to
+                    // the dead anchor and back (live 2026-12-21: derrick took the monolith at #3, yet #4/#5 still
+                    // looped out past the monolith before turning to the next chest). Replace the segment up to the
+                    // next live anchor with a fresh A* from the charge; the legs after it are unchanged.
+                    if (ai < ordered.Count)
+                        ExpRerouteTail(inp, pts, zs, anchorIdx, ai, ref nodeIdx, bestP, bestPZ, ordered[ai]);
+                    M = pts.Count;
                 }
                 else
                 {
@@ -3024,6 +3673,66 @@ namespace RunecraftHelper
             }
 
             return route;
+        }
+
+        // Splice a fresh A* segment (charge at `from` → next live anchor `to`) into the spine, in place:
+        //   pts[0..nodeIdx] + from + A*(from→to) + old pts after anchorIdx[ai].
+        // anchorIdx is shifted for every later anchor; nodeIdx becomes the index of `from`. The lists are the
+        // caller's (ComputeRouteSpine hands them to the result), so the drawn spine follows the re-route too.
+        // No grid / no path ⇒ the spine is left as it was.
+        private static void ExpRerouteTail(ExpRouteInputs inp, List<Vector2> pts, List<float> zs, List<int> anchorIdx,
+            int ai, ref int nodeIdx, Vector2 from, float fromZ, Vector2 to)
+        {
+            var data = inp.WalkData;
+            if (data == null || ai >= anchorIdx.Count) return;
+            int oldAnchor = Math.Min(anchorIdx[ai], pts.Count - 1);
+            if (oldAnchor <= nodeIdx) return;                       // head is already past it: nothing to cut
+            var seg = WalkablePathfinder.FindPath(data, inp.Bpr, from, to, inp.Doors);
+            if (seg == null || seg.Count < 2) return;
+
+            float toZ = zs[oldAnchor];
+            var nPts = new List<Vector2>(pts.Count);
+            var nZs = new List<float>(zs.Count);
+            for (int i = 0; i <= nodeIdx && i < pts.Count; i++) { nPts.Add(pts[i]); nZs.Add(zs[i]); }
+            int newNode = nPts.Count;
+            nPts.Add(from); nZs.Add(fromZ);
+
+            float total = 0f;
+            for (int i = 1; i < seg.Count; i++) total += Vector2.Distance(seg[i - 1], seg[i]);
+            float acc = 0f;
+            for (int i = 1; i < seg.Count; i++)
+            {
+                Vector2 a = seg[i - 1], b = seg[i];
+                float segLen = Vector2.Distance(a, b);
+                int sub = Math.Max(1, (int)Math.Ceiling(segLen / ExpSpineStep));
+                for (int s = 1; s <= sub; s++)
+                {
+                    acc += segLen / sub;
+                    float t = total > 0f ? acc / total : 1f;
+                    nPts.Add(Vector2.Lerp(a, b, (float)s / sub));
+                    nZs.Add(fromZ + ((toZ - fromZ) * t));
+                }
+            }
+
+            int newAnchor = nPts.Count - 1;
+            int shift = newAnchor - oldAnchor;
+            for (int i = oldAnchor + 1; i < pts.Count; i++) { nPts.Add(pts[i]); nZs.Add(zs[i]); }
+            anchorIdx[ai] = newAnchor;
+            for (int k = ai + 1; k < anchorIdx.Count; k++) anchorIdx[k] += shift;
+
+            // Anchors already taken whose cell lay in the cut stretch: they detonate with THIS charge, so point
+            // them at it. Keeps SpineAnchorIdx valid and in detonation order (the rune chain reads that order).
+            for (int k = 0; k < ai; k++)
+                if (anchorIdx[k] > nodeIdx) anchorIdx[k] = newNode;
+
+            float oldLen = 0f, newLen = total;
+            for (int i = nodeIdx + 1; i <= oldAnchor; i++) oldLen += Vector2.Distance(pts[i - 1], pts[i]);
+            ExpLog(inp, $"    re-route from charge ({from.X:F0},{from.Y:F0}) → next anchor ({to.X:F0},{to.Y:F0}): " +
+                        $"path {newLen:F0} (old spine leg ≈{oldLen:F0})");
+
+            pts.Clear(); pts.AddRange(nPts);
+            zs.Clear(); zs.AddRange(nZs);
+            nodeIdx = newNode;
         }
 
         private static int ExpCountUncovered(ExpRouteInputs inp, bool[] captured, Vector2 pos, float r2)
@@ -3127,6 +3836,14 @@ namespace RunecraftHelper
                 bool aborted = false, harvested = false;
                 while (inp.Budget - (route.Count + branch.Count) > 0)
                 {
+                    // A bridge that grabbed the cluster by radius already harvested it: a further "harvest" charge
+                    // on the marker would capture nothing (the #4/#5 and #16/#17 pairs, 9–22 grid apart, 0 tgt).
+                    if (branch.Count > 0 && ExpCountUncovered(inp, captured, bestC, r2) == 0)
+                    {
+                        harvested = true;
+                        break;
+                    }
+
                     float reach = ExpReach(data, bpr, doors, node, bestC, effDist);
                     if (reach >= 0f)
                     {
@@ -3134,7 +3851,16 @@ namespace RunecraftHelper
                         // uncaptured weight, so a nearby high-value flag just outside the cluster's own radius (e.g.
                         // an adjacent GOLD flag 36 grid off) gets caught in the SAME blast. (#5 missing the gold next
                         // to it was exactly this: 110 ex on-marker vs 170 ex shifted to cover gold+logbook+white.)
-                        Vector2 hp = ExpMaxCoverPoint(inp, captured, node, bestC, r2, effDist, out float hpReach);
+                        // Carry the harvest toward where the rope goes next: the charge it rejoins, or -- for a
+                        // terminal spur -- straight on past the cluster (the next spare search starts from here).
+                        Vector2 toward;
+                        if (!terminal) toward = route[bestStart + 1].Grid;
+                        else
+                        {
+                            var d0 = bestC - node; float l0 = d0.Length();
+                            toward = l0 > 1e-3f ? bestC + (d0 / l0 * effDist) : bestC;
+                        }
+                        Vector2 hp = ExpMaxCoverPoint(inp, captured, node, bestC, r2, effDist, out float hpReach, toward);
                         extra += ExpCommitAt(inp, captured, branch, hp, bestZ, r2, false, hpReach, " · SPARE harvest");
                         node = hp; harvested = true;
                         break;
@@ -3219,10 +3945,64 @@ namespace RunecraftHelper
                     break;
                 }
 
-                if (branch.Count > 0) route.InsertRange(bestStart + 1, branch);   // slot the detour in walking order
+                if (branch.Count > 0)
+                {
+                    route.InsertRange(bestStart + 1, branch);   // slot the detour in walking order
+                    ExpPruneIdleCharges(inp, route);            // the reconnect can make a spine bridge redundant
+                }
             }
 
             return extra;
+        }
+
+        // Drop charges that capture nothing AND whose removal keeps the rope connected (predecessor reaches the
+        // successor within effDist). A reconnect bridge often lands a few grid from the next spine bridge (#6/#7,
+        // 15 grid apart), leaving that spine bridge idle; removing it frees a charge for the next spare pass.
+        // Only Captured==0 charges go, so every target keeps the charge that first captured it — coverage is unchanged.
+        private static void ExpPruneIdleCharges(ExpRouteInputs inp, List<ExpRoutePoint> route)
+        {
+            var data = inp.WalkData; int bpr = inp.Bpr; var doors = inp.Doors;
+            for (int i = route.Count - 1; i >= 0; i--)
+            {
+                var p = route[i];
+                if (p.Captured > 0 || p.Sentinel) continue;
+                Vector2 prev = i > 0 ? route[i - 1].Grid : inp.DetonatorPos;
+                bool ok = i == route.Count - 1 ||
+                          ExpReach(data, bpr, doors, prev, route[i + 1].Grid, inp.EffDist) >= 0f;
+                if (ok)
+                {
+                    ExpLog(inp, $"  prune idle charge ({p.Grid.X:F0},{p.Grid.Y:F0}) — captures nothing, rope stays connected");
+                    route.RemoveAt(i);
+                    continue;
+                }
+
+                // Two idle bridges in a row whose gap can't simply be skipped: replace BOTH with one charge placed
+                // between their neighbours, if such a walkable point reaches both (prev→X→next within effDist each).
+                if (i + 2 < route.Count && route[i + 1].Captured == 0 && !route[i + 1].Sentinel)
+                {
+                    Vector2 next = route[i + 2].Grid;
+                    for (float t = 0.5f, d = 0f; d <= 0.25f + 1e-3f; d += 0.05f)
+                    {
+                        bool merged = false;
+                        foreach (float tt in d == 0f ? new[] { t } : new[] { t - d, t + d })
+                        {
+                            Vector2 x = Vector2.Lerp(prev, next, tt);
+                            if (!ExpIsWalkable(data, bpr, doors, x)) continue;
+                            float r1 = ExpReach(data, bpr, doors, prev, x, inp.EffDist);
+                            if (r1 < 0f || ExpReach(data, bpr, doors, x, next, inp.EffDist) < 0f) continue;
+                            float z = 0.5f * (p.World.Z + route[i + 1].World.Z);
+                            ExpLog(inp, $"  merge idle charges ({p.Grid.X:F0},{p.Grid.Y:F0})+({route[i + 1].Grid.X:F0},{route[i + 1].Grid.Y:F0}) → ({x.X:F0},{x.Y:F0})");
+                            route[i] = new ExpRoutePoint(x, ExpGridToWorld(x, z), 0, 0, x, z,
+                                $"bridge 0 tgt · 0 ex · reach {r1:F0}/{inp.EffDist:F0} · merged idle pair");
+                            route.RemoveAt(i + 1);
+                            merged = true;
+                            break;
+                        }
+
+                        if (merged) break;
+                    }
+                }
+            }
         }
 
         // Pick where to SPLICE a spare detour to a secondary cluster so the chain stays connected. A detour
@@ -3326,11 +4106,46 @@ namespace RunecraftHelper
 
             // Phase A2b: re-score that order by what the rune chain actually propagates along it (free -- reuses
             // the tour's distance matrix). Runs BEFORE the sentinel pin so the pin still owns position 1.
-            var chainOrderIdx = ExpChainReorder(inp, anchors, geoOrderIdx, ddetA, dmatA);
-            if (chainOrderIdx != null)
+            bool keyed = inp.TKey.Count == n;
+            if (inp.ForcedOrder != null && keyed)
             {
+                // Player order (Runes window): the listed anchors take the slots the listed anchors held in
+                // the geometric tour, in the player's sequence; any other anchor (relic, sentinel) keeps its
+                // own slot. No chain reorder -- second-guessing the list is exactly what was complained about.
+                var rank = new Dictionary<long, int>();
+                for (int r = 0; r < inp.ForcedOrder.Count; r++) rank[inp.ForcedOrder[r]] = r;
+                var listed = new List<int>();   // geo-order positions of the listed anchors
+                for (int p = 0; p < geoOrderIdx.Count; p++)
+                    if (rank.ContainsKey(inp.TKey[anchors[geoOrderIdx[p]]])) listed.Add(p);
+                var sortedGi = listed.ConvertAll(p => geoOrderIdx[p]);
+                sortedGi.Sort((x, y) => rank[inp.TKey[anchors[x]]].CompareTo(rank[inp.TKey[anchors[y]]]));
+                var newOrder = new List<int>(geoOrderIdx);
+                for (int q = 0; q < listed.Count; q++) newOrder[listed[q]] = sortedGi[q];
                 ordered.Clear();
-                foreach (var gi in chainOrderIdx) ordered.Add(anchorPos[gi]);
+                foreach (var gi in newOrder) ordered.Add(anchorPos[gi]);
+                ExpLog(inp, $"  [custom] player order applied to {listed.Count} anchor(s)");
+            }
+            else
+            {
+                var chainOrderIdx = ExpChainReorder(inp, anchors, geoOrderIdx, ddetA, dmatA);
+                if (chainOrderIdx != null)
+                {
+                    ordered.Clear();
+                    foreach (var gi in chainOrderIdx) ordered.Add(anchorPos[gi]);
+                }
+            }
+
+            // Player-marked finale: the very last stop, after everything else.
+            if (inp.FinaleKey != 0 && keyed)
+            {
+                foreach (var i in anchors)
+                {
+                    if (inp.TKey[i] != inp.FinaleKey) continue;
+                    var fp = inp.TPos[i];
+                    if (ordered.Remove(fp)) ordered.Add(fp);
+                    ExpLog(inp, $"  [custom] finale ({fp.X:F0},{fp.Y:F0}) pinned LAST");
+                    break;
+                }
             }
 
             // Pin the Kalguur Sentinel buff FIRST (a monolith-level anchor, forced to the head of the tour): detonating
@@ -3352,6 +4167,7 @@ namespace RunecraftHelper
             res.SpinePts = spinePts;
             res.SpineZs = spineZs;
             res.SpineAnchorIdx = spineAnchorIdx;
+            res.SpineAnchorPos = new List<Vector2>(ordered);
             float spinePolyLen = 0f;
             for (int i = 1; i < spinePts.Count; i++) spinePolyLen += Vector2.Distance(spinePts[i - 1], spinePts[i]);
             ExpLog(inp, $"--- ROUTER polyline === {spinePts.Count} cells, {ordered.Count} segments, total≈{spinePolyLen:F0} grid ---");
@@ -3396,6 +4212,15 @@ namespace RunecraftHelper
 
             int coveredAnchors = 0;
             foreach (var i in anchors) if (captured[i]) coveredAnchors++;
+
+            if (keyed)
+            {
+                foreach (var a in ordered)
+                    foreach (var i in anchors)
+                        if (inp.TPos[i] == a) { res.AnchorKeys.Add(inp.TKey[i]); break; }
+                foreach (var i in anchors)
+                    if (!captured[i]) res.MissedKeys.Add(inp.TKey[i]);
+            }
             ExpLog(inp, $"--- LAID (spine) === {route.Count} charges, anchors covered {coveredAnchors}/{anchors.Count} ---");
             foreach (var i in anchors)
                 if (!captured[i])
@@ -3416,6 +4241,18 @@ namespace RunecraftHelper
                     for (int u = 0; u < n; u++)
                         if (!capF[u] && (ExpDistSq(rp.Grid, inp.TPos[u]) <= r2 || ExpPropCovers(inp, fired, inp.TPos[u])))
                         { capF[u] = true; covered++; }
+                }
+
+                var own = new bool[n];
+                foreach (var rp in route)
+                {
+                    var list = new List<(Vector2 Pos, float Z)>();
+                    var fired = ExpTriggeredProps(inp, rp.Grid, r2);
+                    for (int u = 0; u < n; u++)
+                        if (!own[u] && inp.TW[u] > 0 &&
+                            (ExpDistSq(rp.Grid, inp.TPos[u]) <= r2 || ExpPropCovers(inp, fired, inp.TPos[u])))
+                        { own[u] = true; list.Add((inp.TPos[u], inp.TWorld[u].Z)); }
+                    res.PointPrimaries.Add(list);
                 }
             }
 
@@ -3547,6 +4384,19 @@ namespace RunecraftHelper
             return result;
         }
 
+        // Lexicographic next permutation in place; false once the last one has been produced.
+        private static bool ExpNextPermutation(List<int> a)
+        {
+            int i = a.Count - 2;
+            while (i >= 0 && a[i] >= a[i + 1]) i--;
+            if (i < 0) return false;
+            int j = a.Count - 1;
+            while (a[j] <= a[i]) j--;
+            (a[i], a[j]) = (a[j], a[i]);
+            a.Reverse(i + 1, a.Count - i - 1);
+            return true;
+        }
+
         // Walkable distance between two stops, with the same "no path => discourage but stay finite" rule the
         // tour matrix uses. Lifted out of ExpTourOrder's local so the m<=2 shortcut can fill the matrix too.
         private static float ExpTourDist(ExpRouteInputs inp, Vector2 a, Vector2 b)
@@ -3585,10 +4435,30 @@ namespace RunecraftHelper
 
             // Nothing to gain unless at least one anchor can actually propagate something.
             bool anyUplift = false;
-            foreach (var g in geo) if (inp.TUplift[anchors[g]] > 0.0) { anyUplift = true; break; }
+            foreach (var g in geo)
+            {
+                int t = anchors[g];
+                if (inp.TUplift[t] > 0.0 || (t < inp.TRuneMask.Count && inp.TRuneMask[t] != 0UL))
+                {
+                    anyUplift = true;
+                    break;
+                }
+            }
+
             if (!anyUplift) return null;
 
             float effDist = Math.Max(1f, inp.EffDist);
+
+            // Runes already spent before any order starts: committed off-route (ChainSeedMask), plus those
+            // committed on targets the spine does not anchor -- a sealed pickup still propagates its rune.
+            ulong seed = inp.ChainSeedMask;
+            var anchorSet = new HashSet<int>();
+            foreach (var g in geo) anchorSet.Add(anchors[g]);
+            for (int t = 0; t < inp.TRuneLocked.Count && t < inp.TRuneMask.Count; t++)
+                if (inp.TRuneLocked[t] && !anchorSet.Contains(t)) seed |= inp.TRuneMask[t];
+
+            var runeUp = inp.RuneUplift;
+            bool maskModel = runeUp != null && inp.TRuneMask.Count == inp.TPos.Count;
 
             float Walk(List<int> ord)
             {
@@ -3611,7 +4481,8 @@ namespace RunecraftHelper
             (double Value, int Charges, int Reached) Score(List<int> ord)
             {
                 double cum = 0.0, sum = 0.0, rewards = 0.0;
-                ulong seen = 0UL;
+                ulong seen = seed;
+                bool power = false;
                 float walked = 0f;
                 int charges = 0, reached = 0;
                 for (int i = 0; i < ord.Count; i++)
@@ -3624,13 +4495,39 @@ namespace RunecraftHelper
                     reached = i + 1;
 
                     int t = anchors[ord[i]];
-                    double up = inp.TUplift[t];
-                    int rid = inp.TRuneId[t];
-                    if (up > 0.0 && rid >= 0 && rid < 64)
+                    double up;
+                    if (maskModel)
                     {
-                        ulong bit = 1UL << rid;
-                        if ((seen & bit) != 0) up = 0.0;   // duplicates do not stack
-                        else seen |= bit;
+                        // Per order, each monolith propagates the best of ITS runes not already in the chain:
+                        // a monolith whose Opulent was taken upstream still counts for its Bond. A committed
+                        // monolith has a one-bit mask, so it gets its rune or (if spent) nothing.
+                        double k = power || inp.TEmpowered[t] ? inp.PowerFactor : 1.0;
+                        ulong free = inp.TRuneMask[t] & ~seen;
+                        int pick = -1;
+                        up = 0.0;
+                        for (int b = 0; free != 0UL && b < 64; b++, free >>= 1)
+                        {
+                            if ((free & 1UL) == 0UL || b >= runeUp!.Length) continue;
+                            double u = runeUp[b] * k;
+                            if (u > up) { up = u; pick = b; }
+                        }
+
+                        if (pick >= 0)
+                        {
+                            seen |= 1UL << pick;
+                            if (pick == inp.PowerRuneId) power = true;   // empowers every rune after it
+                        }
+                    }
+                    else
+                    {
+                        up = inp.TUplift[t];
+                        int rid = inp.TRuneId[t];
+                        if (up > 0.0 && rid >= 0 && rid < 64)
+                        {
+                            ulong bit = 1UL << rid;
+                            if ((seen & bit) != 0) up = 0.0;   // duplicates do not stack
+                            else seen |= bit;
+                        }
                     }
 
                     cum += up;
@@ -3696,6 +4593,20 @@ namespace RunecraftHelper
             var altOrd = Climb(rev);
             double altJ = J(altOrd);
             if (altJ > bestJ) { bestOrd = altOrd; bestJ = altJ; }
+
+            // Few anchors: try every order (7! = 5040 scores, each O(n) on the cached matrix). The climb can
+            // stall in a local optimum once the per-order rune choice makes J bumpy; this cannot.
+            if (geo.Count <= 7)
+            {
+                var perm = new List<int>(geo);
+                perm.Sort();
+                do
+                {
+                    double pj = J(perm);
+                    if (pj > bestJ + 1e-6) { bestJ = pj; bestOrd = new List<int>(perm); }
+                }
+                while (ExpNextPermutation(perm));
+            }
 
             double geoJ = J(geo);
             var geoSc = Score(geo);
@@ -3801,8 +4712,11 @@ namespace RunecraftHelper
                 var sc = Project(p.Grid, p.World.Z);
                 bool placed = i < nextIndex;
                 bool current = i == nextIndex;
+                // A placed charge only greys out once every primary it was planned to take is inside a blast;
+                // until then it stays red so the player sees which placement fell short (MISS in the world).
+                bool miss = placed && this.ExpPointHasMiss(i, effRadiusMap);
                 uint lineCol = placed ? 0x55888888u : 0xFF00D7FFu;
-                uint dotCol = placed ? 0xFF888888u : current ? 0xFF00FF00u : 0xFF3030FFu;
+                uint dotCol = miss ? 0xFF3030FFu : placed ? 0xFF888888u : current ? 0xFF00FF00u : 0xFF3030FFu;
                 dl.AddLine(prev, sc, lineCol, 2f);
                 dl.AddCircleFilled(sc, current ? 8f : 6f, dotCol);
                 string num = (i + 1).ToString();
@@ -3963,6 +4877,7 @@ namespace RunecraftHelper
         {
             var list = new List<(Vector2, float, double, bool, ExpKind, string)>();
             var s = this.Settings;
+            bool rush = this.ExpActiveStrategy() == ExpStrategy.ChaosChestRush;
             float markerBaseline = this.ExpMarkerBaselineZ();
             foreach (var t in this.expTargetCache.Values)
             {
@@ -3976,17 +4891,33 @@ namespace RunecraftHelper
                     if (t.Value > 0)
                     {
                         w = t.Value;
-                        primary = t.Value >= s.ExpMonolithMinEx ||
+                        primary = rush || t.Value >= s.MonolithRewardsMinExalted ||
                                   (s.ExpMonolithMinSockets > 0 && t.Sockets >= s.ExpMonolithMinSockets);
                     }
                 }
                 else if (t.Kind == ExpKind.Marker)
                 {
-                    w = this.ExpMarkerTierWeight(ExpMarkerPoleOffset(t), markerBaseline, out _);   // value by height tier (tiny → 0)
+                    if (rush)
+                    {
+                        if (string.Equals(t.Info, ExpChaosChestIcon, StringComparison.Ordinal))
+                        {
+                            w = Math.Max(1.0, this.ExpEffectiveRewardWeight(t.Info));
+                            primary = true;
+                        }
+                        else if (string.Equals(t.Info, ExpRushSpareChestIcon, StringComparison.Ordinal))
+                        {
+                            // Secondary: never steers the route, only soaks up charges left over after it.
+                            w = Math.Max(1.0, this.ExpEffectiveRewardWeight(t.Info));
+                        }
+                    }
+                    else
+                    {
+                        w = this.ExpMarkerTierWeight(ExpMarkerPoleOffset(t), markerBaseline, out _);   // value by height tier (tiny → 0)
+                    }
                 }
                 else if (t.Kind == ExpKind.Remnant)
                 {
-                    double net = this.ExpRelicNetWeight(t.Info);
+                    double net = rush ? 0.0 : this.ExpRelicNetWeight(t.Info);   // rush: chests only
                     if (net > 0) { w = net; primary = true; }
                 }
 
@@ -4263,18 +5194,44 @@ namespace RunecraftHelper
                 return rp.TargetWorldZ;   // no terrain grid this frame → fall back to the stored Z
             }
 
+            // Height grid also holds the TOPS of unwalkable props (stalagmites, rock pillars): a ring vertex that
+            // lands on one jumped up to the rock's top and the ring zig-zagged. So only WALKABLE cells give a
+            // height; vertices on blocked cells take a value interpolated around the ring between the nearest
+            // walkable vertices (or the ground under the target if none are walkable).
             const int Seg = 36;
+            var gxs = new float[Seg]; var gys = new float[Seg]; var zs = new float[Seg];
+            var okZ = new bool[Seg];
+            int okCount = 0;
+            for (int i = 0; i < Seg; i++)
+            {
+                double a = 2.0 * Math.PI * i / Seg;
+                gxs[i] = rp.TargetGrid.X + (drawRadius * (float)Math.Cos(a));
+                gys[i] = rp.TargetGrid.Y + (drawRadius * (float)Math.Sin(a));
+                okZ[i] = ExpIsWalkable(this.expWalkData, this.expBpr, this.expDoors, new Vector2(gxs[i], gys[i]));
+                if (okZ[i]) { zs[i] = GroundZ(gxs[i], gys[i]); okCount++; }
+            }
+
+            float centreZ = GroundZ(rp.TargetGrid.X, rp.TargetGrid.Y);
+            for (int i = 0; i < Seg; i++)
+            {
+                if (okZ[i]) continue;
+                if (okCount == 0) { zs[i] = centreZ; continue; }
+                int back = 1, fwd = 1;
+                while (!okZ[(i - back + Seg) % Seg]) back++;
+                while (!okZ[(i + fwd) % Seg]) fwd++;
+                float zb = zs[(i - back + Seg) % Seg], zf = zs[(i + fwd) % Seg];
+                zs[i] = zb + ((zf - zb) * back / (back + fwd));
+            }
+
             Vector2 prevPt = default;
             for (int i = 0; i <= Seg; i++)
             {
-                double a = 2.0 * Math.PI * i / Seg;
-                float gx = rp.TargetGrid.X + (drawRadius * (float)Math.Cos(a));
-                float gy = rp.TargetGrid.Y + (drawRadius * (float)Math.Sin(a));
+                int k = i % Seg;
                 var ring = world.WorldToScreen(new StdTuple3D<float>
                 {
-                    X = gx * ExpWorldPerGrid,
-                    Y = gy * ExpWorldPerGrid,
-                    Z = GroundZ(gx, gy),
+                    X = gxs[k] * ExpWorldPerGrid,
+                    Y = gys[k] * ExpWorldPerGrid,
+                    Z = zs[k],
                 });
                 if (i == 0) { prevPt = ring; continue; }
                 dl.AddLine(prevPt, ring, 0xFF00D7FFu, 2f);   // yellow (ABGR)
@@ -4287,6 +5244,36 @@ namespace RunecraftHelper
             dl.AddCircle(sc, 16f, 0xFF000000u, 24, 5f);   // dark outline for contrast
             dl.AddCircle(sc, 16f, 0xFF3030FFu, 24, 3f);   // red placement ring
             dl.AddCircleFilled(sc, 4f, 0xFFFFFFFFu);      // centre dot
+        }
+
+        // In the 3D world, label "MISS" over every primary target whose planned charge is already down but which
+        // no placed blast reaches (the game would have tinted it green). Only planned primaries of PLACED charges:
+        // targets of charges still to come are not a miss yet.
+        private void DrawExpeditionMissWorld()
+        {
+            if (this.expRoute.Count == 0 || this.expRoutePrimaries.Count != this.expRoute.Count) return;
+            var world = Core.States.InGameStateObject.CurrentWorldInstance;
+            if (world == null) return;
+
+            int placed = Math.Min(this.ExpNextIndex(), this.expRoute.Count);
+            if (placed <= 0) return;
+            float effRadius = this.ExpBaseBlastRadius() * (1f + (this.Settings.ExpBlastRadiusPct / 100f));
+            var dl = ImGui.GetBackgroundDrawList();
+            const string text = "MISS";
+            var ts = ImGui.CalcTextSize(text);
+
+            for (int i = 0; i < placed; i++)
+            {
+                foreach (var t in this.expRoutePrimaries[i])
+                {
+                    if (this.ExpTargetCaught(t.Pos, effRadius)) continue;
+                    var sc = world.WorldToScreen(ExpGridToWorld(t.Pos, t.Z));
+                    var at = new Vector2(sc.X - (ts.X * 0.5f), sc.Y - ts.Y - 6f);
+                    dl.AddRectFilled(at - new Vector2(5f, 2f), at + ts + new Vector2(5f, 2f), 0xDD000000u, 3f);
+                    dl.AddRect(at - new Vector2(5f, 2f), at + ts + new Vector2(5f, 2f), 0xFF3030FFu, 3f, ImDrawFlags.None, 2f);
+                    dl.AddText(at, 0xFF3030FFu, text);
+                }
+            }
         }
 
         // Settings UI: reward/target weighting profiles (the marker ex-value table). Moved here from the planner
@@ -4599,6 +5586,117 @@ namespace RunecraftHelper
         // toggles. Gated on the DETONATOR ENTITY (robust, sticky per area) rather than the in-game ExplosiveCounter
         // HUD widget (GameUi→[97][9][17][1]): that UI index path DRIFTS between map loads (see memory) and
         // intermittently failed to resolve, hiding the planner even while the HUD was clearly on screen.
+        // GameHelper only prints a plugin's DrawUI exception to its console, which nobody sees -- so a throw
+        // in the planner made the window silently vanish. Each distinct error is appended once per session to
+        // runecraft_errors.txt next to the DLL.
+        private readonly HashSet<string> expReportedErrors = new(StringComparer.Ordinal);
+
+        private void ExpReportDrawError(string where, Exception ex)
+        {
+            string key = where + "|" + ex.GetType().Name + "|" + ex.Message;
+            if (!this.expReportedErrors.Add(key)) return;
+            try
+            {
+                File.AppendAllText(Path.Combine(this.DllDirectory, "runecraft_errors.txt"),
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {where}: {ex}{Environment.NewLine}{Environment.NewLine}");
+            }
+            catch
+            {
+                // nowhere left to report to
+            }
+        }
+
+        // True when the element and every ancestor carry the visible bit (the game hides the detonator HUD
+        // by hiding an ancestor once you walk away, so the element's own bit is not enough).
+        private bool ExpUiVisibleChain(IntPtr addr)
+        {
+            var gameUi = Core.States.InGameStateObject.GameUi.Address;
+            for (int depth = 0; addr != IntPtr.Zero && depth < 48; depth++)
+            {
+                if (addr == gameUi) return true;   // GameUi is the HUD root; above it is not ours to judge
+                if (!this.TryReadBaseCached(addr, out var el)) return false;
+                if (!UiElementBaseFuncs.IsVisibleChecker(el.Flags)) return false;
+                addr = el.ParentPtr;
+            }
+
+            return true;
+        }
+
+        // The Run button, pinned right above the game's own explosive HUD (the "15" counter + undo row over
+        // the detonator icon), so a plan can be built without opening the planner window. Shown only while
+        // that HUD is on screen. Same behaviour as the window's button: "Cooking..." while the planner runs,
+        // green "Run*" when the plan is stale.
+        private void DrawExpeditionHudRunButton(string routeFp, bool routeStale)
+        {
+            // The per-frame UI cache is only reset by the Runeshape overlay (panel open); without this the
+            // HUD's visibility and position would freeze at their first read.
+            this.frameBaseCache.Clear();
+            if (!this.TryGetExpeditionWidget(out var widget) || !this.ExpUiVisibleChain(widget)) return;
+            var row = widget;
+            foreach (var idx in ExpHudCounterRowPath)
+            {
+                row = this.GetChild(row, idx);
+                if (row == IntPtr.Zero) return;
+            }
+
+            if (!this.TryReadBaseCached(row, out var rowEl) || !this.TryScreenPosition(in rowEl, out var rowPos)) return;
+            if (!this.TryReadBaseCached(widget, out var wEl) || !this.TryScreenPosition(in wEl, out var wPos)) return;
+            var wSize = this.ScaledSize(in wEl);
+            if (wSize.X < 8f) return;
+
+            float btnH = ImGui.GetFrameHeight() + 6f;
+            const float gap = 4f;
+            var pad = new Vector2(0f, 0f);
+            ImGui.SetNextWindowPos(new Vector2(wPos.X, rowPos.Y - btnH - gap));
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, pad);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
+            const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground |
+                                           ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove |
+                                           ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav |
+                                           ImGuiWindowFlags.AlwaysAutoResize;
+            if (ImGui.Begin("##RunecraftExpHudRun", flags))
+            {
+                var size = new Vector2(wSize.X, btnH);
+                if (this.ExpRunInRuneWindow())
+                {
+                    // The player is editing the monolith order: Run lives at the bottom of that window now.
+                    // An empty slot keeps the strategy picker where it was.
+                    ImGui.Dummy(size);
+                }
+                else if (this.expComputing)
+                {
+                    ImGui.BeginDisabled();
+                    ImGui.Button(this.L("exp.cooking", "Cooking...") + "##hud", size);
+                    ImGui.EndDisabled();
+                }
+                else
+                {
+                    if (routeStale)
+                    {
+                        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.20f, 0.55f, 0.20f, 1f));
+                        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.26f, 0.70f, 0.26f, 1f));
+                        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.16f, 0.45f, 0.16f, 1f));
+                    }
+
+                    if (ImGui.Button((routeStale ? this.L("exp.run_stale", "Run*") : this.L("exp.run", "Run")) + "##hud", size))
+                        this.LaunchRouteCompute(routeFp);
+                    if (routeStale) ImGui.PopStyleColor(3);
+                }
+
+                // Strategy picker right of Run: maps differ, so switching must not need the settings page.
+                // Changing it only marks the plan stale (Run*); nothing recomputes until Run.
+                ImGui.SameLine(0f, 8f);
+                float comboW = Math.Max(wSize.X * 1.35f, 160f);
+                ImGui.SetNextItemWidth(comboW);
+                ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6f, (btnH - ImGui.GetTextLineHeight()) * 0.5f));
+                this.DrawExpStrategyCombo("##hudstrategy", true);
+                ImGui.PopStyleVar();
+            }
+
+            ImGui.End();
+            ImGui.PopStyleVar(2);
+        }
+
         private void DrawExpeditionPlannerWindow()
         {
             if (!this.expHasDetonator)
@@ -4617,6 +5715,7 @@ namespace RunecraftHelper
             // re-plan and stays lag-free. Full chain on the large map (Tab); next placement marker in the world.
             this.DrawExpeditionRouteLargeMap();
             this.DrawExpeditionNextPointWorld();
+            this.DrawExpeditionMissWorld();
 
             var s = this.Settings;
 
@@ -4637,6 +5736,15 @@ namespace RunecraftHelper
             {
                 this.LaunchRouteCompute(routeFp);
             }
+
+            this.DrawExpeditionHudRunButton(routeFp, routeStale);
+            this.DrawExpRuneOrderWindow(routeFp, routeStale);
+
+            // The planner window is retired: the Run button above the game's explosive HUD (and the hotkey)
+            // replace it, and its settings move to the settings page. Everything above still runs -- route
+            // drawing, the hotkey, the HUD button -- only the window itself is no longer shown.
+            const bool showPlannerWindow = false;
+            if (!showPlannerWindow) return;
 
             ImGui.SetNextWindowSize(new Vector2(340f, 0f), ImGuiCond.FirstUseEver);
             if (!ImGui.Begin(this.Loc.Title("exp.planner_title", "Expedition Planner", "RunecraftExpeditionPlanner")))
@@ -4730,8 +5838,8 @@ namespace RunecraftHelper
 
             ImGui.SeparatorText(this.L("exp.targets_to_route", "Targets to route"));
 
-            ImGui.InputFloat(this.L("exp.monolith_min", "Monolith min (ex)"), ref s.ExpMonolithMinEx, 1f, 10f, "%.0f");
-            if (s.ExpMonolithMinEx < 0f) s.ExpMonolithMinEx = 0f;
+            ImGui.InputFloat(this.L("exp.monolith_min", "Monolith min (ex)"), ref s.MonolithRewardsMinExalted, 1f, 10f, "%.0f");
+            if (s.MonolithRewardsMinExalted < 0f) s.MonolithRewardsMinExalted = 0f;
             ImGui.TextDisabled(this.L("exp.monolith_min_hint",
                 "Value that makes a monolith worth a DETOUR -- its recipe PLUS the rune it would\n" +
                 "propagate, so a cheap monolith holding Opulent still qualifies. Under the bar it is\n" +

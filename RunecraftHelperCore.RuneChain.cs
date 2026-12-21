@@ -20,105 +20,95 @@ namespace RunecraftHelper
     //     propagated(recipe) = recipe.runeIdx[glowSocket]
     // So we can RECOMMEND a recipe rather than merely report one after the fact.
     //
-    // VALUE MODEL (the two sources ADD UP — picking a recipe grants both):
-    //     total(recipe)  = rewardEx(recipe) + chainEx(recipe)
-    //     chainEx(recipe) = baseMonsterEx × downstreamPacks × (effMult(propagated) − 1)
-    //     effMult(rune)   = 1 + (lootMult[rune] − 1) × (powerInChain ? powerFactor : 1)
-    //     downstreamPacks = recipe.size (its own waves — each extra runeshape adds one)
-    //                     + charges still unplaced (every later charge raises ≈ one more pack)
+    // VALUE MODEL (Runes strategy only -- the other strategies leave runes out entirely):
+    //     chain(recipe)   = perWave(propagated) × downstreamPacks
+    //     perWave(rune)   = points[rune] × RunePointValue × (empowered by an earlier Power ? powerFactor : 1)
+    //     downstreamPacks = the recipe's own waves + the waves of every monolith detonated after it
+    // A rune already propagating upstream (or committed on another monolith) is worth 0 there -- the same
+    // runeshape modifier does not stack -- so the recommender moves to the monolith's next-best rune.
     //
-    // Magnitudes are server-side and absent from the .dat, so lootMult is calibrated, not read. Full
-    // write-up incl. sources: obsidian poe2/mehanics/expedition-rune-chain.md.
+    // Points are the player's own 0–100 scale (no currency: magnitudes are server-side and unmeasurable).
+    // RunePointValue only maps them onto the route's weight scale, so 100 points ≈ the old Opulent figure.
+    // Background: obsidian poe2/mehanics/expedition-rune-chain.md.
     public sealed partial class RunecraftHelperCore
     {
-        // Tier-list defaults, community list as of 2026-09-12:
-        //   SS Opulent | S Power, Death, Bond | A Time, Oath, Rebirth | B rest of the purple runes |
-        //   C rest of the blue ones.
-        //
-        // Rune RARITY is not readable from the dumped data, so the B/C split below is the player's own
-        // visual reading of the tome, not a derived field. Three separate attempts at deriving it failed:
-        // ArchnemesisMods.TextStyles is empty for all 34 runes, every visual column there is identical,
-        // and the art path (TomeRune* vs TomeRareRune*) contradicts the client three times -- it files
-        // Opulent as common though the tome draws it GOLD, a third tier that appears nowhere in the data;
-        // it reuses TomeRareRunePower for Bait outright; and it calls Sky, Earth and Ward rare, which the
-        // observed purple set does not include. Confirmed purple: Oath, Power, Life, Death, Bond, Soul,
-        // Time. So only Life and Soul are new here -- the rest were already weighted by name.
-        //
-        // LootMult below 1.0 encodes a NET COST -- now only Wisdom, which grants experience alone and
-        // burns the slot a good rune could have used.
-        //
-        // Oath USED to sit there at 0.75 with Avoid set, on the local observation that it seeds immortal,
-        // loot-less waves and, because the chain waits for the previous pack to die, drags the whole run.
-        // The community list rates it A tier instead, and that is what we now follow: the observation
-        // described the run FEELING slower, which is a cost in time, while LootMult means loot per pack --
-        // two different things that the single number cannot hold at once. Anyone who prefers the old
-        // behaviour can set it back in the settings table; the migration below will not touch it again.
-        //
-        // Runes absent from the table are worth 1.0 (pure danger, no loot effect) -- see RuneEffects /
-        // obsidian poe2/expedition-runes for what each one does.
-        private static readonly RuneChainEntry[] DefaultRuneChainWeights =
-        {
-            new RuneChainEntry { Rune = "Opulent", LootMult = 1.35f },
-            new RuneChainEntry { Rune = "Bond", LootMult = 1.25f },
-            new RuneChainEntry { Rune = "Power", LootMult = 1.30f },
-            new RuneChainEntry { Rune = "Time", LootMult = 1.18f },
-            new RuneChainEntry { Rune = "Death", LootMult = 1.27f },
-            new RuneChainEntry { Rune = "Rebirth", LootMult = 1.10f },
-            new RuneChainEntry { Rune = "Wisdom", LootMult = 0.95f, Avoid = true },
-            new RuneChainEntry { Rune = "Oath", LootMult = 1.15f },
-            new RuneChainEntry { Rune = "Bait", LootMult = 1.00f, Avoid = true },
+        // 1 point × 1 wave in route-weight units. 100 points ⇒ 10 per wave, the size the old ex model gave
+        // Opulent (30 ex/pack × 0.35), so marker weights and the charge cost keep their relative meaning.
+        private const double RunePointValue = 0.1;
 
-            // Tier B: purple, but unnamed by the tier list -- a small edge over the blue ones rather
-            // than a measured effect. Both are "special (server-side)" in RuneEffects, so there is no
-            // client-side magnitude to calibrate against.
-            new RuneChainEntry { Rune = "Life", LootMult = 1.05f },
-            new RuneChainEntry { Rune = "Soul", LootMult = 1.05f },
+        // Tier-list defaults (community list as of 2026-09-12):
+        //   SS Opulent | S Power, Death, Bond | A Time, Oath, Rebirth | B Life, Soul (the other purples) |
+        //   C every blue rune | 0 Wisdom (experience only) and Bait (no monster buff).
+        // Blue runes are not 0: a rune buffs monsters and thereby their loot (danger and loot are one axis).
+        private static readonly (string Rune, int Points)[] DefaultRunePoints =
+        {
+            ("Opulent", 100),
+            ("Power", 75), ("Death", 75), ("Bond", 75),
+            ("Time", 50), ("Oath", 50), ("Rebirth", 50),
+            ("Life", 25), ("Soul", 25),
+            ("Wisdom", 0), ("Bait", 0),
         };
 
-        // Revision of the shipped defaults above. Bump it whenever one of their LootMults is corrected.
-        private const int RuneChainDefaultsRevision = 1;
+        private const int DefaultBlueRunePoints = 10;
 
-        // rev 1 (2026-09-12), both from the community tier list: Death was S tier all along but shipped
-        // at 1.15, below Time; Oath was A tier while we shipped it as a penalty at 0.75 with Avoid set,
-        // which actively steered players off a rune worth propagating. Only a row still holding the
-        // superseded multiplier is moved -- anything else is a deliberate re-tune and stays, Avoid
-        // included, so a player who agrees with the old Oath reading keeps it by having touched it.
-        private static readonly (string Rune, float Superseded, float Corrected, bool Avoid)[]
-            RuneChainDefaultFixes =
-        {
-            ("Death", 1.15f, 1.27f, false),
-            ("Oath", 0.75f, 1.15f, false),
-        };
-
-        // Add any missing default row; never touches an existing one, so a re-tuned LootMult survives.
+        // Every rune gets a row (so the table is complete and editable); a missing row is added with its
+        // default, an existing one is never touched.
         private void EnsureRuneChainDefaults()
         {
-            if (this.Settings.RuneChainDefaultsVersion < RuneChainDefaultsRevision)
+            var rows = this.Settings.RunePoints;
+            bool fresh = rows.Count == 0, added = false;
+            foreach (var name in AllRuneNames)
             {
-                foreach (var (rune, superseded, corrected, avoid) in RuneChainDefaultFixes)
-                {
-                    var row = this.Settings.RuneChainWeights.Find(
-                        e => string.Equals(e.Rune, rune, StringComparison.Ordinal));
-                    if (row != null && Math.Abs(row.LootMult - superseded) < 1e-4f)
-                    {
-                        row.LootMult = corrected;
-                        row.Avoid = avoid;
-                    }
-                }
-
-                this.Settings.RuneChainDefaultsVersion = RuneChainDefaultsRevision;
+                if (rows.Exists(e => string.Equals(e.Rune, name, StringComparison.Ordinal))) continue;
+                int pts = DefaultBlueRunePoints;
+                foreach (var d in DefaultRunePoints)
+                    if (string.Equals(d.Rune, name, StringComparison.Ordinal)) { pts = d.Points; break; }
+                rows.Add(new RunePointsEntry { Rune = name, Points = pts });
+                added = true;
             }
 
-            foreach (var d in DefaultRuneChainWeights)
-                if (!this.Settings.RuneChainWeights.Exists(
-                        e => string.Equals(e.Rune, d.Rune, StringComparison.Ordinal)))
-                    this.Settings.RuneChainWeights.Add(
-                        new RuneChainEntry { Rune = d.Rune, LootMult = d.LootMult, Avoid = d.Avoid });
+            if (!added) return;
+
+            // A fresh table reads best strongest-first.
+            if (fresh)
+                rows.Sort((a, b) => b.Points != a.Points
+                    ? b.Points.CompareTo(a.Points)
+                    : string.CompareOrdinal(a.Rune, b.Rune));
+            this.runePointsCache = null;
         }
 
-        private RuneChainEntry? RuneChainEntryFor(string rune) =>
-            string.IsNullOrEmpty(rune) ? null
-            : this.Settings.RuneChainWeights.Find(e => string.Equals(e.Rune, rune, StringComparison.Ordinal));
+        // Points per rune id (Expedition2Runes index), rebuilt lazily after the table changes.
+        private double[]? runePointsCache;
+
+        private double[] RunePointsById()
+        {
+            if (this.runePointsCache != null) return this.runePointsCache;
+            if (this.Settings.RunePoints.Count == 0) this.EnsureRuneChainDefaults();
+            var arr = new double[64];
+            foreach (var e in this.Settings.RunePoints)
+            {
+                int id = RuneChainIdOf(e.Rune);
+                if (id >= 0 && id < 64) arr[id] = e.Ignore ? 0 : Math.Clamp(e.Points, 0, 100);
+            }
+
+            this.runePointsCache = arr;
+            return arr;
+        }
+
+        // Runes the player ticked "Ignore" in the points table (never recommended, worth 0).
+        private bool RuneIgnored(string rune)
+        {
+            if (string.IsNullOrEmpty(rune)) return false;
+            foreach (var e in this.Settings.RunePoints)
+                if (e.Ignore && string.Equals(e.Rune, rune, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        private double RunePointsOf(string rune)
+        {
+            int id = string.IsNullOrEmpty(rune) ? -1 : RuneChainIdOf(rune);
+            return id >= 0 && id < 64 ? this.RunePointsById()[id] : 0.0;
+        }
 
         // Does this monolith actually SHOW a gold frame? The panel builder
         // (Expedition2_PopulateCombinationsPanel, 0.5.4FHF) hands the row widgets the +0x40 index vector
@@ -131,18 +121,18 @@ namespace RunecraftHelper
         // haven't mapped — so a zone carrying that stat would still get a chain value here.
         private static bool RuneChainHighlightActive(MonoView v) => v.RecipeMode == 1 || v.RecipeMode == 2;
 
-        // Effective downstream loot multiplier of propagating `rune`, with the Power empowerment applied.
-        // Power multiplies the UPLIFT, not the multiplier: a 1.35 rune at powerFactor 1.5 becomes
-        // 1 + 0.35×1.5 = 1.525. A rune we have no entry for is neutral (1.0).
-        // `empowered` comes from the station itself (+0x5d, the same flag the panel uses to draw the
-        // empowered rune art) — the manual setting only forces it on.
+        // A rune's strength as a multiplier-shaped number, 1 + points/100 (Power empowerment applied), so the
+        // panel/map code that ranks and tints by "above 1 = worth propagating" keeps working unchanged:
+        // 0 points ⇒ 1.0 (neutral, grey), Opulent 100 ⇒ 2.0. Power multiplies the points, not the 1.
+        // `empowered` comes from the station itself (+0x5d, the flag the panel uses to draw the empowered
+        // rune art) — the manual setting only forces it on.
         private double RuneChainEffMult(string rune, bool empowered)
         {
-            var e = this.RuneChainEntryFor(rune);
-            if (e == null) return 1.0;
+            double pts = this.RunePointsOf(rune);
+            if (pts <= 0) return 1.0;
             bool power = empowered || this.Settings.RuneChainPowerInChain;
             double k = power ? Math.Max(1f, this.Settings.RuneChainPowerFactor) : 1.0;
-            return 1.0 + ((e.LootMult - 1.0) * k);
+            return 1.0 + (pts * k / 100.0);
         }
 
         // Charges not yet placed — every one of them raises ≈ one more pack that a rune propagated now
@@ -220,18 +210,31 @@ namespace RunecraftHelper
         // monolith reports the best uplift over all its offers, which is optimistic about the reward the player
         // would give up for it; that is the right bias for ORDERING (where the uplift sits), and the recipe
         // choice itself stays the player's, guided by BestCombined as before.
-        private void RuneChainRouteUplift(MonoView v, out int runeId, out double uplift)
+        private void RuneChainRouteUplift(MonoView v, out int runeId, out double uplift) =>
+            this.RuneChainRouteUplift(v, out runeId, out uplift, out _, out _);
+
+        // `options` = EVERY rune this monolith could propagate (a bit per rune id), not just the best one. The
+        // order search picks, per candidate order, the best of them that is not already in the chain -- so a
+        // monolith whose Opulent was taken upstream is still valued for its Bond instead of dropping to zero
+        // (the old single-rune model priced it at nothing and steered the route wrong). `locked` = the
+        // monolith has committed a recipe, so `options` is that one rune.
+        private void RuneChainRouteUplift(MonoView v, out int runeId, out double uplift, out ulong options,
+                                          out bool locked)
         {
             runeId = -1;
             uplift = 0.0;
-            if (!this.Settings.RuneChainEnabled || v.GlowSockets.Count == 0) return;
+            options = 0UL;
+            locked = false;
+            if (!this.ExpStrategyUsesRunes() || v.GlowSockets.Count == 0) return;   // strategy leaves runes out
             if (!RuneChainHighlightActive(v)) return;   // mode 0/3 render no frame => nothing propagates
 
-            var locked = this.RuneChainLockedRune(v);
-            if (!string.IsNullOrEmpty(locked))
+            var lockedRune = this.RuneChainLockedRune(v);
+            if (!string.IsNullOrEmpty(lockedRune))
             {
-                runeId = RuneChainIdOf(locked);
-                uplift = Math.Max(0.0, this.RuneChainEffMult(locked, v.RunesEmpowered) - 1.0);
+                locked = true;
+                runeId = RuneChainIdOf(lockedRune);
+                options = RuneChainBit(lockedRune);
+                uplift = Math.Max(0.0, this.RuneChainEffMult(lockedRune, v.RunesEmpowered) - 1.0);
                 return;
             }
 
@@ -244,6 +247,8 @@ namespace RunecraftHelper
                     var name = this.RuneNameByIndex(rec.runeIdx[g]);
                     if (name == null) continue;
                     double up = this.RuneChainEffMult(name, v.RunesEmpowered) - 1.0;
+                    if (up <= 0) continue;
+                    options |= RuneChainBit(name);
                     if (up > uplift) { uplift = up; runeId = RuneChainIdOf(name); }
                 }
             }
@@ -357,13 +362,13 @@ namespace RunecraftHelper
                 this.runeChainLockedMask |= bit;
             }
 
-            if (this.expSpineAnchorIdx.Count == 0 || this.expSpinePts.Count == 0) return;
+            // Anchor cells in detonation order (expSpineAnchorPos: the anchors' own cells -- the spine index can
+            // point at the charge that took an anchor after a tail re-route).
+            if (this.expSpineAnchorPos.Count == 0) return;
 
             var ordered = new List<MonoView>();
-            foreach (int si in this.expSpineAnchorIdx)
+            foreach (var p in this.expSpineAnchorPos)
             {
-                if (si < 0 || si >= this.expSpinePts.Count) continue;
-                var p = this.expSpinePts[si];
                 MonoView? near = null;
                 float bestD = float.MaxValue;
                 foreach (var v in this.monolithViews)
@@ -434,9 +439,8 @@ namespace RunecraftHelper
         private static int RuneChainWavesOf(MonoView v) =>
             v.ExpectedWaves > 0 ? v.ExpectedWaves : Math.Max(1, v.HoleCount);
 
-        // Ex-equivalent value of the rune `recipe` would drop into the gold socket. Negative for runes
-        // whose LootMult is below 1 (Oath/Wisdom) — propagating them costs value, so the recommender
-        // pushes those rows down instead of pretending they are neutral.
+        // Chain value (rune points × waves, on the route scale) of the rune `recipe` would drop into the gold
+        // socket. 0 for a 0-point rune or one already propagating.
         private double RuneChainEx(string rune, int recipeSize, bool empowered, long monoId)
         {
             if (string.IsNullOrEmpty(rune)) return 0.0;
@@ -461,12 +465,10 @@ namespace RunecraftHelper
             return ex;
         }
 
-        // Ex a propagated rune adds per buffed wave. The rune table is stored as a MULTIPLIER (so a rune's
-        // worth scales with map tier through baseMonsterEx, which is how the buff actually works), but the
-        // multiplier is unobservable in game while "this rune was worth ~10 ex a wave" can be measured -- so
-        // this is the number the settings table shows and takes edits in.
+        // Route-weight a propagated rune adds per buffed wave: its points (Power-empowered if so) on the
+        // route's scale. The name keeps "Ex" for history; the unit is rune points × RunePointValue.
         private double RuneChainExPerWave(string rune, bool empowered) =>
-            this.Settings.RuneChainBaseMonsterEx * (this.RuneChainEffMult(rune, empowered) - 1.0);
+            100.0 * RunePointValue * (this.RuneChainEffMult(rune, empowered) - 1.0);
 
         // The rune a recipe would propagate on the monolith whose panel is open: runeIdx[glowSocket].
         // Several gold sockets are possible in our read of station+0x40 (officially one — the second
@@ -531,19 +533,23 @@ namespace RunecraftHelper
             v.ChainBestRecipeId = string.Empty;
             v.BestCombined = v.Best;
             v.ExpectedWaves = this.RuneChainExpectedWaves(v);
-            if (!this.Settings.RuneChainEnabled || v.GlowSockets.Count == 0 || v.Offered.Count == 0) return;
+            // Monoliths / Chaos chest rush leave runes out: the best recipe is simply the priciest reward.
+            if (!this.ExpStrategyUsesRunes() || v.GlowSockets.Count == 0 || v.Offered.Count == 0) return;
             if (!RuneChainHighlightActive(v)) return;   // mode 0/3 render no frame ⇒ no chain value
 
+            // Runes strategy: the reward is ignored, so the "joint" best is the best rune alone.
+            bool withReward = this.ExpStrategyUsesReward();
             double bestJoint = double.NegativeInfinity;
             foreach (var rec in v.Offered)
             {
                 var rune = this.RuneChainPropagatedRune(v, rec);
+                if (this.RuneIgnored(rune)) continue;   // player said never take this rune: not a candidate
                 double chain = string.IsNullOrEmpty(rune)
                     ? 0.0
                     : this.RuneChainEx(rune, rec.size, v.RunesEmpowered, v.EntityId);
 
                 double reward = 0.0;
-                if (rec.reward != null && !string.IsNullOrEmpty(rec.reward.name) &&
+                if (withReward && rec.reward != null && !string.IsNullOrEmpty(rec.reward.name) &&
                     this.priceCache.TryGetExaltedPrice(rec.reward.name, out var unit) && unit > 0)
                     reward = unit * Math.Max(1, rec.rewardCount);
 
@@ -579,14 +585,9 @@ namespace RunecraftHelper
         }
 
         // ── settings UI ──────────────────────────────────────────────────────
-        // Red — a rune it costs value to propagate. Vector4 (ImGui.TextColored takes RGBA floats, unlike the
-        // packed uint colours the draw lists use).
-        private static readonly Vector4 ColorAvoidRuneText = new(1f, 0.42f, 0.42f, 1f);
-
         private void DrawRuneChainSection()
         {
-            // One collapsible block for the whole proliferation feature: the master toggle AND everything it
-            // switches on. Collapsed, the 34-row rune weight table stops dominating the planner tab.
+            // Collapsed by default: the 34-row points table would otherwise dominate the tab.
             if (!ImGui.CollapsingHeader(this.Loc.Title("runechain.header", "Rune settings", "rh_runechain_header")))
                 return;
 
@@ -599,51 +600,39 @@ namespace RunecraftHelper
         private void DrawRuneChainBody()
         {
             var s = this.Settings;
-
-            // Four of this section's controls are no longer user-facing: the master toggle and the
-            // route-steering toggle are always on, the Power empowerment factor is fixed at 1.5, and the
-            // Power override stays off (whether Power is live is READ per monolith from the station, which
-            // is the authoritative source -- the override only ever existed to paper over a misread). All
-            // four are [JsonIgnore]'d in RunecraftHelperSettings so a config saved while a toggle was off
-            // cannot strand the feature off now that there is no control left to switch it back on.
             this.EnsureRuneChainDefaults();
 
-            ImGui.TextDisabled(this.L("runechain.enable_hint",
-                "The gold-framed socket marks the rune that propagates to every pack unearthed LATER in\n" +
-                "the chain, and buffing those monsters raises their drops. In the panel the GREEN frame\n" +
-                "keeps meaning \"most valuable reward\"; an AMBER frame around a rune name marks the\n" +
-                "strongest rune this monolith can propagate. Two separate calls, not one merged number."));
+            ImGui.TextDisabled(this.L("runechain.points_hint",
+                "Used by the Runes strategy only. Each rune is worth 0–100 points; a monolith's gold socket\n" +
+                "propagates its rune to every pack unearthed after it, so a rune counts once per later wave.\n" +
+                "A rune already in the chain adds nothing again; Power boosts the runes after it (×1.5)."));
 
-            ImGui.InputFloat(this.L("runechain.base_ex", "Loot per monster pack (ex)"), ref s.RuneChainBaseMonsterEx, 0.5f, 2f, "%.2f");
-            if (s.RuneChainBaseMonsterEx < 0f) s.RuneChainBaseMonsterEx = 0f;
-            ImGui.TextDisabled(this.L("runechain.base_ex_hint",
-                "Expected drop value of ONE pack of Runic monsters. The chain value scales linearly with\n" +
-                "this, so it is the main calibration knob — measure it, don't trust the default."));
+            ImGui.SetNextItemWidth(160f);
+            if (ImGui.SliderInt(this.L("runechain.anchor_min", "Min rune points to route to a monolith"),
+                    ref s.RuneAnchorMinPoints, 0, 100))
+                s.RuneAnchorMinPoints = Math.Clamp(s.RuneAnchorMinPoints, 0, 100);
+            ImGui.TextDisabled(this.L("runechain.anchor_min_hint",
+                "The route goes out of its way only to monoliths whose best rune has at least this many points\n" +
+                "(e.g. 25: Life/Soul and up; 75: only Opulent, Power, Death, Bond). Weaker monoliths are taken\n" +
+                "only if a charge placed for something else happens to catch them. Ignored runes count as 0."));
 
             ImGui.Separator();
             ImGui.Spacing();
-            ImGui.TextDisabled(this.L("runechain.table_hint",
-                "Loot multiplier per propagated rune, and the same weight as the ex it adds to ONE buffed\n" +
-                "wave (edit either — they are one number). 1.00× / 0 ex = no loot effect (pure danger); below\n" +
-                "1.00 is a net cost (Wisdom buys experience with a slot a loot rune could use).\n" +
-                "Magnitudes are server-side, so calibrate the ex column — it is the half you can measure."));
             this.DrawRuneChainTable();
         }
 
         private void DrawRuneChainTable()
         {
-            var rows = this.Settings.RuneChainWeights;
-            string? removeKey = null;
-            if (ImGui.BeginTable("runechain", 6,
+            var rows = this.Settings.RunePoints;
+            bool changed = false;
+            if (ImGui.BeginTable("runepoints", 4,
                     ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.ScrollY,
-                    new Vector2(0f, Math.Min(rows.Count + 1, 12) * ImGui.GetFrameHeightWithSpacing())))
+                    new Vector2(0f, Math.Min(rows.Count + 1, 14) * ImGui.GetFrameHeightWithSpacing())))
             {
-                ImGui.TableSetupColumn("Rune", ImGuiTableColumnFlags.WidthFixed, 92f);
-                ImGui.TableSetupColumn("Loot ×", ImGuiTableColumnFlags.WidthFixed, 76f);
-                ImGui.TableSetupColumn("Ex/wave", ImGuiTableColumnFlags.WidthFixed, 76f);
-                ImGui.TableSetupColumn("Avoid", ImGuiTableColumnFlags.WidthFixed, 44f);
-                ImGui.TableSetupColumn("Effect", ImGuiTableColumnFlags.WidthStretch);
-                ImGui.TableSetupColumn("##rm", ImGuiTableColumnFlags.WidthFixed, 22f);
+                ImGui.TableSetupColumn(this.L("runechain.col_rune", "Rune"), ImGuiTableColumnFlags.WidthFixed, 92f);
+                ImGui.TableSetupColumn(this.L("runechain.col_points", "Points"), ImGuiTableColumnFlags.WidthFixed, 150f);
+                ImGui.TableSetupColumn(this.L("runechain.col_ignore", "Ignore"), ImGuiTableColumnFlags.WidthFixed, 60f);
+                ImGui.TableSetupColumn(this.L("runechain.col_effect", "Effect"), ImGuiTableColumnFlags.WidthStretch);
                 ImGui.TableSetupScrollFreeze(0, 1);
                 ImGui.TableHeadersRow();
 
@@ -654,39 +643,37 @@ namespace RunecraftHelper
 
                     ImGui.TableSetColumnIndex(0);
                     ImGui.AlignTextToFramePadding();
-                    if (e.Avoid) ImGui.TextColored(ColorAvoidRuneText, e.Rune);
+                    if (e.Ignore) ImGui.TextColored(new Vector4(0.9f, 0.35f, 0.35f, 1f), e.Rune);
+                    else if (e.Points <= 0) ImGui.TextDisabled(e.Rune);
                     else ImGui.TextUnformatted(e.Rune);
 
                     ImGui.TableSetColumnIndex(1);
-                    ImGui.SetNextItemWidth(70f);
-                    float m = e.LootMult;
-                    if (ImGui.InputFloat("##m", ref m, 0f, 0f, "%.2f"))
-                        e.LootMult = Math.Clamp(m, 0f, 10f);
+                    ImGui.SetNextItemWidth(140f);
+                    int p = e.Points;
+                    ImGui.BeginDisabled(e.Ignore);
+                    if (ImGui.SliderInt("##p", ref p, 0, 100))
+                    {
+                        e.Points = Math.Clamp(p, 0, 100);
+                        changed = true;
+                    }
+                    ImGui.EndDisabled();
 
-                    // Same weight, expressed as the ex it adds to one buffed wave -- the measurable form.
-                    // Editing it writes the multiplier back, so the two columns are one number.
                     ImGui.TableSetColumnIndex(2);
-                    ImGui.SetNextItemWidth(70f);
-                    float baseEx = Math.Max(0.01f, this.Settings.RuneChainBaseMonsterEx);
-                    float perWave = (e.LootMult - 1f) * baseEx;
-                    if (ImGui.InputFloat("##ex", ref perWave, 0f, 0f, "%.1f"))
-                        e.LootMult = Math.Clamp(1f + (perWave / baseEx), 0f, 10f);
+                    bool ign = e.Ignore;
+                    if (ImGui.Checkbox("##ign", ref ign))
+                    {
+                        e.Ignore = ign;
+                        changed = true;
+                    }
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip(this.L("runechain.ignore_tip",
+                            "Never recommend a recipe that spreads this rune; it counts as 0 points."));
 
                     ImGui.TableSetColumnIndex(3);
-                    bool av = e.Avoid;
-                    if (ImGui.Checkbox("##av", ref av)) e.Avoid = av;
-
-                    ImGui.TableSetColumnIndex(4);
                     ImGui.AlignTextToFramePadding();
-                    ImGui.TextDisabled(RuneEffects.TryGetValue(e.Rune, out var eff) ? eff : string.Empty);
-
-                    ImGui.TableSetColumnIndex(5);
-                    if (Array.FindIndex(DefaultRuneChainWeights,
-                            d => string.Equals(d.Rune, e.Rune, StringComparison.Ordinal)) < 0)
-                    {
-                        if (ImGui.SmallButton("×")) removeKey = e.Rune;
-                        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Remove from table");
-                    }
+                    string effText = RuneEffects.TryGetValue(e.Rune, out var eff) ? eff : string.Empty;
+                    ImGui.TextDisabled(effText);
+                    if (effText.Length > 0 && ImGui.IsItemHovered()) ImGui.SetTooltip(effText);   // column may clip it
 
                     ImGui.PopID();
                 }
@@ -694,27 +681,25 @@ namespace RunecraftHelper
                 ImGui.EndTable();
             }
 
-            if (removeKey != null)
-                rows.RemoveAll(e => string.Equals(e.Rune, removeKey, StringComparison.Ordinal));
-
-            if (ImGui.BeginCombo("Add rune##rc", "+ add…", ImGuiComboFlags.HeightLarge))
+            if (ImGui.SmallButton(this.L("runechain.sort", "Sort by points")))
             {
-                foreach (var name in AllRuneNames)
-                {
-                    if (rows.Exists(e => string.Equals(e.Rune, name, StringComparison.Ordinal))) continue;
-                    var eff = RuneEffects.TryGetValue(name, out var x) ? x : string.Empty;
-                    if (ImGui.Selectable($"{name}  —  {eff}"))
-                        rows.Add(new RuneChainEntry { Rune = name, LootMult = 1f });
-                }
-
-                ImGui.EndCombo();
+                rows.Sort((a, b) => b.Points != a.Points
+                    ? b.Points.CompareTo(a.Points)
+                    : string.CompareOrdinal(a.Rune, b.Rune));
             }
 
+            ImGui.SameLine();
             if (ImGui.SmallButton(this.L("runechain.reset", "Reset to tier-list defaults")))
             {
                 rows.Clear();
                 this.EnsureRuneChainDefaults();
+                rows.Sort((a, b) => b.Points != a.Points
+                    ? b.Points.CompareTo(a.Points)
+                    : string.CompareOrdinal(a.Rune, b.Rune));
+                changed = true;
             }
+
+            if (changed) this.runePointsCache = null;
         }
     }
 }
