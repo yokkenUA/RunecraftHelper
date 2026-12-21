@@ -1,6 +1,6 @@
 {
   "name": "RunecraftHelper",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Expedition helper: poe.ninja prices on Runeshape rewards and monolith labels, and an explosive route planner.",
   "repository": "https://github.com/yokkenUA/RunecraftHelper",
   "gameHelper": {

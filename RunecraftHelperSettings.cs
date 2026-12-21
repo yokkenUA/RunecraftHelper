@@ -212,6 +212,11 @@ namespace RunecraftHelper
         // propagate is worth at least this many points; weaker ones stay en-route pickups.
         public int RuneAnchorMinPoints = 25;
 
+        // Atlas passive "Gaining Traction" (Expedition tree): +50% monster rarity on Verisium Remnants per
+        // remnant completed in the area. Every monolith completed raises the next one's loot, so on a NORMAL
+        // expedition every monolith becomes a route anchor, whatever its recipe / rune is worth.
+        public bool ExpGainingTraction = false;
+
         // Which revision of the shipped tier-list defaults this config has been through. The seeding
         // pass only ADDS missing rows -- deliberately, so a value the player re-tuned is never clobbered
         // -- which also means a CORRECTED default would otherwise reach new installs only. Bumping this

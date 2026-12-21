@@ -409,6 +409,13 @@ namespace RunecraftHelper
                     this.DrawRuneChainSection();
                 }
 
+                // Gaining Traction (Expedition atlas passive): normal expeditions only. Also in the planner window.
+                ImGui.Checkbox(this.L("exp.gaining_traction", "Gaining Traction (atlas passive)"), ref this.Settings.ExpGainingTraction);
+                ImGui.TextDisabled(this.L("exp.gaining_traction_hint",
+                    "Tick only if the Expedition atlas passive \"Gaining Traction\" is allocated: remnants\n" +
+                    "get +50% monster rarity per remnant completed in the area. Normal expeditions then\n" +
+                    "route through EVERY monolith, as many as the charges reach, whatever they are worth."));
+
                 // Run hotkey. Kept next to the planner toggle rather than on a general "input" page: it is
                 // meaningless unless the planner is on, and the key only does anything inside an expedition.
                 ImGui.Checkbox(this.L("exp.run_hotkey", "Run hotkey"), ref this.Settings.ExpPlannerRunHotkeyEnabled);

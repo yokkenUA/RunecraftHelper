@@ -169,6 +169,8 @@
   "mono.chosen_rune_on_map": "Gewählte Rune benennen",
   "mono.chosen_rune_hint": "Ein Monolith, dessen gewähltes Rezept nicht das lukrativste ist, wurde wegen der Rune genommen,\ndaher nennt die Beschriftung diese Rune statt eines zu niedrigen Preises: \"[5] Opulent\".\nEin durch Währungs-Reroll versiegelter Monolith zeigt beides, da sich keins mehr ändern\nkann und sein Rezept zufällig erzwungen wurde: \"[5] 49 ex | Opulent\".",
   "exp.monolith_min_sockets_hint": "Ein so großer Monolith ist ein Umwegziel, egal was sein Rezept wert ist: er erzeugt eine\nWelle pro Sockel, und diese Wellen tragen jede vorher verbreitete Rune, daher beendet der\nPlaner die Kette mit ihm. Dort ein Rezept wählen, das die Sockel FÜLLT -- die Wellen\nrichten sich nach der Rezeptlänge, nicht nach der Lochanzahl. 0 = aus.",
+  "exp.gaining_traction": "Gaining Traction (Atlas-Passive)",
+  "exp.gaining_traction_hint": "Nur aktivieren, wenn die Expedition-Atlaspassive \"Gaining Traction\" verteilt ist: Überreste\nerhalten +50 % Monsterseltenheit pro im Gebiet abgeschlossenem Überrest. Normale Expeditionen\nführen dann durch JEDEN Monolithen, so viele die Ladungen erreichen, egal was sie wert sind.",
   "exp.props": "Explodierende Objekte (Fässer, Kisten)",
   "exp.props_hint": "Eine Ladung, die eines davon erreicht, löst es aus, und seine Explosion erfasst alles in SEINEM\nRadius -- so deckt der Planer eine ferne Gruppe mit einer Ladung ab. Die Kette läuft NICHT\nvom Objekt weiter. Namen und Radien sind je Tileset verschieden: Expedition Debug listet die\nExpeditionsobjekte der Karte ohne passende Regel, damit du die explodierenden ergänzen kannst.",
   "exp.props_draw": "Objekte und ihren Radius auf der Karte zeichnen",

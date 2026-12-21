@@ -710,6 +710,10 @@ namespace RunecraftHelper
             public float EffDist;
             public float EffRadius;
             public float StepDist;
+
+            // Gaining Traction (normal expeditions): the spine order maximises how MANY anchors the budget reaches
+            // before it minimises walking. See ExpTractionReorder.
+            public bool MaxAnchorCount;
             public List<Vector2> TPos = new();
             public List<StdTuple3D<float>> TWorld = new();
             public List<double> TW = new();
@@ -1679,16 +1683,28 @@ namespace RunecraftHelper
             var root = Core.States.InGameStateObject.GameUi.Address;
             if (root == IntPtr.Zero) return false;
 
+            // A cached hit is trusted only while it is on screen. A hidden one may be a look-alike (seen live:
+            // a hidden 160-row list at [50][2][0][1] matched the old, looser shape test, got cached, and the
+            // search never ran again -- no Run button for the whole map), so a hidden hit triggers a re-search
+            // and is only returned when nothing visible turns up.
             var w = this.GetChildPath(root, this.expWidgetPathCache ?? ExpWidgetPath);
-            if (this.ExpLooksLikeDetonatorWidget(w))
+            bool cachedOk = this.ExpLooksLikeDetonatorWidget(w);
+            if (cachedOk && this.ExpUiVisibleChain(w))
             {
                 widget = w;
                 return true;
             }
 
             var now = DateTime.UtcNow;
-            if (!this.expHasDetonator || now < this.expWidgetNextSearchUtc) return false;
+            if (!this.expHasDetonator || now < this.expWidgetNextSearchUtc)
+            {
+                if (cachedOk) widget = w;
+                return cachedOk;
+            }
+
             this.expWidgetNextSearchUtc = now.AddSeconds(2);
+            int[]? hiddenPath = null;
+            IntPtr hiddenW = IntPtr.Zero;
 
             // Middle index has always been 10 so far; try it (and its neighbours) first, then everything.
             int last = ExpWidgetPath[^1];
@@ -1709,6 +1725,12 @@ namespace RunecraftHelper
                         {
                             w = this.GetChild(this.GetChild(B, c), last);
                             if (!this.ExpLooksLikeDetonatorWidget(w)) continue;
+                            if (!this.ExpUiVisibleChain(w))
+                            {
+                                if (hiddenPath == null) { hiddenPath = new[] { a, b, c, last }; hiddenW = w; }
+                                continue;
+                            }
+
                             this.expWidgetPathCache = new[] { a, b, c, last };
                             widget = w;
                             return true;
@@ -1717,7 +1739,10 @@ namespace RunecraftHelper
                 }
             }
 
-            return false;
+            if (hiddenPath == null) return false;
+            this.expWidgetPathCache = hiddenPath;
+            widget = hiddenW;
+            return true;
         }
 
         private int ExpChildCount(IntPtr addr)
@@ -1732,8 +1757,14 @@ namespace RunecraftHelper
         {
             if (w == IntPtr.Zero || this.ExpChildCount(w) != 3) return false;
             if (this.GetChildPath(w, 0, 0) == IntPtr.Zero) return false;   // the "place explosives" hint label
+            // Real widget: [1][0] holds 4 children and the counter row [1][0][0] 2 (digits + undo). A hidden
+            // 160-row list ([1][0] = 160, row = 7) used to pass the bare "row >= 2" test.
+            var mid = this.GetChildPath(w, 1, 0);
+            int midN = this.ExpChildCount(mid);
+            if (midN < 2 || midN > 8) return false;
             var row = this.GetChildPath(w, ExpHudCounterRowPath);
-            return row != IntPtr.Zero && this.ExpChildCount(row) >= 2;
+            int rowN = this.ExpChildCount(row);
+            return row != IntPtr.Zero && rowN >= 2 && rowN <= 4;
         }
 
         // Resolve the ExpeditionExplosiveController. Source priority, each candidate validated by
@@ -2517,7 +2548,7 @@ namespace RunecraftHelper
                 ? $"1,{runePts},{s.RuneAnchorMinPoints},{s.RuneChainPowerInChain},{s.RuneChainPowerFactor:F2}"
                 : "0") + (this.ExpActiveStrategy() == ExpStrategy.ChaosChestRush
                 ? $",{this.priceCache.DivineToExaltedRate:F0}"   // the 1-div monolith bar moves with the rate
-                : string.Empty);
+                : string.Empty) + (s.ExpGainingTraction ? ",gt" : string.Empty);
 
             // Exploding props: the COUNT and the radii actually matched this scan. Both halves matter -- editing
             // a rule changes the radii (and can drop a prop out entirely), and walking into a new zone changes
@@ -2672,6 +2703,10 @@ namespace RunecraftHelper
             bool rush = strategy == ExpStrategy.ChaosChestRush;
             bool runesRoute = this.ExpStrategyUsesRunes();
             var runePts = this.RunePointsById();
+            // Normal expedition only (MarkerCoverageMode = not Grand); Rush is Grand-only anyway.
+            bool traction = s.ExpGainingTraction && inp.MarkerCoverageMode && !rush;
+            inp.MaxAnchorCount = traction;
+            if (traction) ExpLog(inp, "[traction] Gaining Traction: every monolith is an anchor, order maximises how many are reached");
             ulong seenOnRoute = 0UL;
             if (s.ExpStrategy == ExpStrategy.Auto)
             {
@@ -2787,6 +2822,27 @@ namespace RunecraftHelper
                                           (worthTheWalk && bigEnough ? ", " : string.Empty) +
                                           (bigEnough ? $"≥ {s.ExpMonolithMinSockets} sockets" : string.Empty) + ")"
                                         : "pickup only (under both gates)"));
+                    }
+
+                    // Gaining Traction: every remnant completed raises the monster rarity of the next ones, so
+                    // the COUNT of monoliths is the goal -- each one is an anchor, priced or not. The player's
+                    // own list (custom) still wins: unticking a monolith there is a deliberate choice.
+                    // Normal map: a monolith the strategy prices at 0 (unpriced recipe, no rune worth points)
+                    // still spawns its packs. Keep it in the target set as a minimal-weight PICKUP, so leftover
+                    // charges are spent on it instead of being left unused. Never an anchor on this alone.
+                    if (w <= 0 && inp.MarkerCoverageMode && !rush && !custom)
+                    {
+                        w = 1.0;
+                        ExpLog(inp, $"[gate] monolith ({t.Pos.X:F0},{t.Pos.Y:F0}) valued 0 ⇒ pickup (weight 1, spare charges)");
+                    }
+
+                    if (traction && !custom)
+                    {
+                        if (w <= 0) w = 1.0;
+                        if (!primary)
+                            ExpLog(inp, $"[gate] monolith ({t.Pos.X:F0},{t.Pos.Y:F0}) ⇒ ANCHOR (Gaining Traction)");
+                        primary = true;
+                        anyWorthTheWalk = true;
                     }
                 }
                 else if (t.Kind == ExpKind.Marker)
@@ -3791,7 +3847,7 @@ namespace RunecraftHelper
                 // ON the path; and it's attached where it flows (det→cluster→anchor), not as a dead-end spur off the
                 // nearest node. Ties (equal-weight lone markers each one charge) break to the nearer cluster so the
                 // spares sweep compactly instead of zig-zagging.
-                Vector2 bestC = default; double bestScore = 0, bestGain = 0; int bestCnt = 0, bestHops = 0; float bestZ = 0, bestPath = float.MaxValue; int bestStart = -1;
+                Vector2 bestC = default; double bestScore = 0, bestGain = 0; int bestCnt = 0, bestHops = 0; float bestZ = 0, bestPath = float.MaxValue; int bestStart = ExpNoEdge;
                 for (int c = 0; c < n; c++)
                 {
                     if (captured[c]) continue;
@@ -3805,7 +3861,7 @@ namespace RunecraftHelper
                     if (cnt < minCluster || gain <= 0) continue;
 
                     int si = ExpBestDetourEdge(inp, route, cand, effDist, minEdge, out float outPath, out _, out int hops);
-                    if (si < 0) continue;                                          // unreachable / can't rejoin from any edge
+                    if (si == ExpNoEdge) continue;                                 // unreachable / can't rejoin from any edge
                     if (hops > remaining) continue;                               // can't afford the detour + reconnect
 
                     double score = gain / hops;                                   // value per charge spent
@@ -3813,17 +3869,18 @@ namespace RunecraftHelper
                     { bestScore = score; bestC = cand; bestGain = gain; bestCnt = cnt; bestHops = hops; bestZ = tWorld[c].Z; bestPath = outPath; bestStart = si; }
                 }
 
-                if (bestScore <= 0 || bestStart < 0)
+                if (bestScore <= 0 || bestStart == ExpNoEdge)
                 {
                     ExpLog(inp, $"  no affordable cluster ≥{minCluster} within {remaining} charge(s) — STOP, {remaining} spare left unused");
                     break;
                 }
 
-                Vector2 node = route[bestStart].Grid;
-                float nodeZ = route[bestStart].World.Z;
+                // bestStart -1 = the detonator edge: the detour leaves from the detonator, before charge #1.
+                Vector2 node = bestStart < 0 ? inp.DetonatorPos : route[bestStart].Grid;
+                float nodeZ = bestStart < 0 ? inp.DetonatorWorld.Z : route[bestStart].World.Z;
                 bool terminal = bestStart >= route.Count - 1;
                 ExpLog(inp, $"  → cluster ({bestC.X:F0},{bestC.Y:F0}) ×{bestCnt} {bestGain:F0} ex, ~{bestHops} charge(s) " +
-                            $"from #{bestStart + 1}{(terminal ? " (terminal spur)" : $" → rejoin #{bestStart + 2}")} (path {bestPath:F0}, {bestScore:F0} ex/charge)");
+                            $"from {(bestStart < 0 ? "the detonator" : $"#{bestStart + 1}")}{(terminal ? " (terminal spur)" : $" → rejoin #{bestStart + 2}")} (path {bestPath:F0}, {bestScore:F0} ex/charge)");
 
                 // Branch a sub-chain from charge #bestStart toward the cluster; the new charges are INSERTED right
                 // after it (not appended), so the player drops them while passing that spot and continues the spine —
@@ -4015,12 +4072,15 @@ namespace RunecraftHelper
         // on — det→cluster→anchor — instead of hanging it off whichever node is merely closest.
         // Returns the insert-after index, the out/reconnect walkable path lengths, and the total hop estimate
         // (-1 / out=-1 if the cluster is unreachable-and-rejoinable from every candidate edge).
+        // ExpBestDetourEdge's "no usable edge" (-1 is a real edge there: the detonator one).
+        private const int ExpNoEdge = int.MinValue;
+
         private static int ExpBestDetourEdge(ExpRouteInputs inp, List<ExpRoutePoint> route, Vector2 cand,
                                              float effDist, int minEdge, out float outPath, out float reconnectPath, out int totalHops)
         {
             var data = inp.WalkData; int bpr = inp.Bpr; var doors = inp.Doors;
             outPath = -1f; reconnectPath = 0f; totalHops = 0;
-            if (route.Count == 0) return -1;
+            if (route.Count == 0) return ExpNoEdge;
 
             const int K = 5;
             int[] near = new int[K]; float[] nd = new float[K];
@@ -4032,13 +4092,17 @@ namespace RunecraftHelper
                     if (d < nd[k]) { for (int m = K - 1; m > k; m--) { nd[m] = nd[m - 1]; near[m] = near[m - 1]; } nd[k] = d; near[k] = i; break; }
             }
 
-            int bestIdx = -1, bestTotal = int.MaxValue;
+            int bestIdx = ExpNoEdge, bestTotal = int.MaxValue;
             float bestOut = -1f, bestRecon = 0f;
-            for (int k = 0; k < K; k++)
+            // Edge -1 = detonator -> charge #1: a target BEHIND the detonator is reached by leaving from the
+            // detonator itself and bridging back to #1, instead of an out-and-back from a charge already past it.
+            // Not allowed when a Sentinel pins the head of the chain (minEdge > 0).
+            for (int k = minEdge == 0 ? -1 : 0; k < K; k++)
             {
-                int i = near[k];
-                if (i < 0) continue;
-                float op = ExpFullPath(data, bpr, doors, route[i].Grid, cand);
+                int i = k < 0 ? -1 : near[k];
+                if (k >= 0 && i < 0) continue;
+                Vector2 from = i < 0 ? inp.DetonatorPos : route[i].Grid;
+                float op = ExpFullPath(data, bpr, doors, from, cand);
                 if (op < 0f) continue;                                       // cluster unreachable from this charge
                 int outHops = Math.Max(1, (int)Math.Ceiling(op / effDist));
 
@@ -4058,7 +4122,7 @@ namespace RunecraftHelper
                 if (total < bestTotal) { bestTotal = total; bestIdx = i; bestOut = op; bestRecon = rp; }
             }
 
-            if (bestIdx < 0) return -1;
+            if (bestIdx == ExpNoEdge) return ExpNoEdge;
             outPath = bestOut; reconnectPath = bestRecon; totalHops = Math.Max(1, bestTotal);
             return bestIdx;
         }
@@ -4127,7 +4191,29 @@ namespace RunecraftHelper
             }
             else
             {
-                var chainOrderIdx = ExpChainReorder(inp, anchors, geoOrderIdx, ddetA, dmatA);
+                // Gaining Traction first: the order that REACHES the most monoliths is the base the chain reorder
+                // starts from, and a chain order is only taken if it reaches as many.
+                var baseIdx = geoOrderIdx;
+                if (inp.MaxAnchorCount)
+                {
+                    var tr = ExpTractionReorder(inp, anchors, geoOrderIdx, ddetA, dmatA);
+                    if (tr != null)
+                    {
+                        baseIdx = tr;
+                        ordered.Clear();
+                        foreach (var gi in tr) ordered.Add(anchorPos[gi]);
+                    }
+                }
+
+                var chainOrderIdx = ExpChainReorder(inp, anchors, baseIdx, ddetA, dmatA);
+                if (chainOrderIdx != null && inp.MaxAnchorCount &&
+                    ExpReachScore(inp, anchors, chainOrderIdx, ddetA, dmatA).Reached <
+                    ExpReachScore(inp, anchors, baseIdx, ddetA, dmatA).Reached)
+                {
+                    ExpLog(inp, "  [traction] chain reorder rejected — it reaches fewer monoliths");
+                    chainOrderIdx = null;
+                }
+
                 if (chainOrderIdx != null)
                 {
                     ordered.Clear();
@@ -4382,6 +4468,107 @@ namespace RunecraftHelper
             var result = new List<Vector2>(m);
             foreach (int idx in order) result.Add(stops[idx]);
             return result;
+        }
+
+        // How many anchors of `ord` the charge budget reaches, their summed weight, and the walk up to the last
+        // one reached. Same ceil(walk / effDist) model as ExpChainReorder, except that an anchor counts as
+        // reached one blast radius EARLY: the charge that takes it stands up to EffRadius short of it.
+        private static (int Reached, double Value, float Walk) ExpReachScore(ExpRouteInputs inp, List<int> anchors,
+                                                                            List<int> ord, float[] ddet, float[,] dmat)
+        {
+            float effDist = Math.Max(1f, inp.EffDist);
+            float walked = 0f, walkReached = 0f;
+            int reached = 0;
+            double value = 0.0;
+            for (int i = 0; i < ord.Count; i++)
+            {
+                walked += i == 0 ? ddet[ord[0]] : dmat[ord[i - 1], ord[i]];
+                float need = Math.Max(0f, walked - inp.EffRadius);
+                if (Math.Max(1, (int)Math.Ceiling(need / effDist)) > inp.Budget) break;
+                reached = i + 1;
+                value += inp.TW[anchors[ord[i]]];
+                walkReached = walked;
+            }
+
+            return (reached, value, walkReached);
+        }
+
+        // Gaining Traction order: the geometric tour minimises the WHOLE walk, so when the budget cannot cover
+        // the whole tour it can spend the charges on a far monolith first and leave nearer ones unreached.
+        // Here the goal is the count: maximise anchors reached, then their value (a tie between a cheap pair
+        // and a rich pair goes to the rich one), then the shortest walk to reach them.
+        // Hill-climb (2-opt reversal + single relocation) from the geometric tour, its reverse and a pure
+        // nearest-neighbour seed. No A*: everything reads the tour's distance matrix. Null = geometric stands.
+        private static List<int>? ExpTractionReorder(ExpRouteInputs inp, List<int> anchors, List<int> geo,
+                                                     float[] ddet, float[,] dmat)
+        {
+            int m = geo.Count;
+            if (m < 2) return null;
+
+            bool Better((int Reached, double Value, float Walk) a, (int Reached, double Value, float Walk) b) =>
+                a.Reached != b.Reached ? a.Reached > b.Reached
+                : Math.Abs(a.Value - b.Value) > 1e-6 ? a.Value > b.Value
+                : a.Walk + 1e-3f < b.Walk;
+
+            var geoScore = ExpReachScore(inp, anchors, geo, ddet, dmat);
+            if (geoScore.Reached == m) return null;   // the budget reaches every monolith already
+
+            var nn = new List<int>(m);
+            var used = new bool[m];
+            int cur = -1;
+            for (int s = 0; s < m; s++)
+            {
+                int best = -1; float bd = float.MaxValue;
+                for (int i = 0; i < m; i++)
+                {
+                    if (used[i]) continue;
+                    float d = cur < 0 ? ddet[geo[i]] : dmat[cur, geo[i]];
+                    if (d < bd) { bd = d; best = i; }
+                }
+
+                used[best] = true; nn.Add(geo[best]); cur = geo[best];
+            }
+
+            var rev = new List<int>(geo);
+            rev.Reverse();
+
+            List<int> bestOrd = geo;
+            var bestScore = geoScore;
+            foreach (var start in new[] { geo, rev, nn })
+            {
+                var ord = new List<int>(start);
+                var sc = ExpReachScore(inp, anchors, ord, ddet, dmat);
+                bool improved = true; int guard = 0;
+                while (improved && guard++ < 40)
+                {
+                    improved = false;
+                    for (int i = 0; i < m - 1; i++)
+                        for (int k = i + 1; k < m; k++)
+                        {
+                            ord.Reverse(i, k - i + 1);
+                            var c = ExpReachScore(inp, anchors, ord, ddet, dmat);
+                            if (Better(c, sc)) { sc = c; improved = true; }
+                            else ord.Reverse(i, k - i + 1);
+                        }
+
+                    for (int i = 0; i < m; i++)
+                        for (int k = 0; k < m; k++)
+                        {
+                            if (i == k) continue;
+                            int v = ord[i];
+                            ord.RemoveAt(i);
+                            ord.Insert(k, v);
+                            var c = ExpReachScore(inp, anchors, ord, ddet, dmat);
+                            if (Better(c, sc)) { sc = c; improved = true; }
+                            else { ord.RemoveAt(k); ord.Insert(i, v); }
+                        }
+                }
+
+                if (Better(sc, bestScore)) { bestScore = sc; bestOrd = ord; }
+            }
+
+            ExpLog(inp, $"  [traction] order reaches {bestScore.Reached}/{m} monoliths (geometric tour {geoScore.Reached}/{m})");
+            return ReferenceEquals(bestOrd, geo) ? null : bestOrd;
         }
 
         // Lexicographic next permutation in place; false once the last one has been produced.
@@ -4893,6 +5080,12 @@ namespace RunecraftHelper
                         w = t.Value;
                         primary = rush || t.Value >= s.MonolithRewardsMinExalted ||
                                   (s.ExpMonolithMinSockets > 0 && t.Sockets >= s.ExpMonolithMinSockets);
+                    }
+
+                    if (s.ExpGainingTraction && !rush && !this.ExpCurrentIsGrand())
+                    {
+                        if (w <= 0) w = 1.0;
+                        primary = true;
                     }
                 }
                 else if (t.Kind == ExpKind.Marker)
@@ -5855,6 +6048,16 @@ namespace RunecraftHelper
                 "wave per socket, and those waves carry every rune propagated before them, so the\n" +
                 "planner ends the chain on it. Pick a recipe that FILLS the sockets when you get\n" +
                 "there -- the waves follow the recipe length, not the hole count. 0 = off."));
+
+            // Gaining Traction (Expedition atlas passive): normal expeditions only -- hidden on Grand.
+            if (!this.ExpCurrentIsGrand())
+            {
+                ImGui.Checkbox(this.L("exp.gaining_traction", "Gaining Traction (atlas passive)"), ref s.ExpGainingTraction);
+                ImGui.TextDisabled(this.L("exp.gaining_traction_hint",
+                    "Tick only if the Expedition atlas passive \"Gaining Traction\" is allocated: remnants\n" +
+                    "get +50% monster rarity per remnant completed in the area. Normal expeditions then\n" +
+                    "route through EVERY monolith, as many as the charges reach, whatever they are worth."));
+            }
 
             // Weight profiles (Reward + Buff) exist only on Grand expeditions — a normal Expedition has no
             // reward/buff tables to weight, so the controls are hidden once we know the current map is normal.
