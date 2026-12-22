@@ -714,6 +714,15 @@ namespace RunecraftHelper
             // Gaining Traction (normal expeditions): the spine order maximises how MANY anchors the budget reaches
             // before it minimises walking. See ExpTractionReorder.
             public bool MaxAnchorCount;
+
+            // The ORDER anchors are unearthed in matters (Runes strategy / the player's own order): a charge must
+            // not take a monolith that is scheduled LATER, or that monolith is dug up early and misses the runes
+            // of everything in between (live: the 8-socket finale sat beside #4 and went off with it).
+            public bool KeepAnchorOrder;
+
+            // The last anchor of the order (the chain's finale): never taken before its own turn, not even
+            // together with the anchor just before it -- it is where every propagated rune cashes out.
+            public Vector2? FinalePos;
             public List<Vector2> TPos = new();
             public List<StdTuple3D<float>> TWorld = new();
             public List<double> TW = new();
@@ -3550,6 +3559,32 @@ namespace RunecraftHelper
             // anchor so a coincidental far match (a later cell that happens to fall within radius) can't be chosen.
             int band = (int)Math.Ceiling((2f * effRadius / ExpSpineStep)) + 4;
 
+            // Does a charge at p take an anchor OUT OF TURN (order-keeping only)? Taking the next anchors along
+            // with the current one is fine -- they go off together, nothing is skipped, a charge is saved. Out of
+            // turn = it takes a later anchor while an earlier, still-uncaptured one is left for afterwards (the
+            // finale beside #4 with #5..#9 still to come), or it takes the finale (last anchor) early at all.
+            int curAi = 0;
+            bool HitsLater(Vector2 p)
+            {
+                if (!inp.KeepAnchorOrder) return false;
+                var f = inp.PropPos.Count > 0 ? ExpTriggeredProps(inp, p, r2) : null;
+                bool Takes(int t) => ExpDistSq(p, inp.TPos[t]) <= r2 || (f != null && ExpPropCovers(inp, f, inp.TPos[t]));
+                bool gap = false;   // an uncaptured anchor between the current one and k that p does NOT take
+                for (int k = curAi + 1; k < ordered.Count; k++)
+                {
+                    int t = anchorTgt[k];
+                    if (t < 0 || captured[t]) continue;
+                    if (Takes(t))
+                    {
+                        if (gap) return true;
+                        if (k == ordered.Count - 1 && inp.FinalePos.HasValue) return true;   // the finale
+                    }
+                    else gap = true;
+                }
+
+                return false;
+            }
+
             Vector2 node = inp.DetonatorPos;
             int nodeIdx = 0;     // polyline index of the current chain head (charge or detonator)
             int ai = 0;          // next anchor to cover (index into ordered/anchorIdx)
@@ -3560,6 +3595,7 @@ namespace RunecraftHelper
 
                 int at = anchorTgt[ai];
                 if (at >= 0 && captured[at]) { ai++; continue; }    // already grabbed by a prior blast
+                curAi = ai;
 
                 int anchorPosIdx = Math.Min(anchorIdx[ai], M - 1);
                 // Cover-test against the anchor's EXACT target position (the polyline endpoint is ~1 cell off after
@@ -3576,6 +3612,7 @@ namespace RunecraftHelper
                 // the extra cost over "first-reachable" is small.
                 int bestJ = -1; float bestReach = 0f; double bestScore = double.NegativeInfinity;
                 Vector2 bestP = default; float bestPZ = 0f;
+                int fallbackJ = -1;   // a covering cell rejected only for taking a later anchor (order-keeping)
                 int hi = Math.Min(M - 1, anchorPosIdx + band);
                 for (int j = hi; j > nodeIdx; j--)
                 {
@@ -3587,6 +3624,7 @@ namespace RunecraftHelper
                     double cov = ExpCoverGain(inp, captured, pts[j], r2, out _);
                     double score = cov + (j * 1e-6);                       // +j: forward progress breaks coverage ties
                     if (score <= bestScore) continue;                      // can't beat best → skip the costly reach
+                    if (HitsLater(pts[j])) { if (fallbackJ < 0) fallbackJ = j; continue; }
                     float rr = ExpReach(data, bpr, doors, node, pts[j], effDist);
                     if (rr < 0f) continue;
                     bestScore = score; bestJ = j; bestReach = rr; bestP = pts[j]; bestPZ = zs[j];
@@ -3613,6 +3651,7 @@ namespace RunecraftHelper
                         if (!ExpIsWalkable(data, bpr, doors, p)) continue;
                         double cov = ExpCoverGain(inp, captured, p, r2, out _);
                         if (cov <= bestScore) continue;                        // only a real coverage gain wins
+                        if (HitsLater(p)) continue;
                         float rr = ExpReach(data, bpr, doors, node, p, effDist);
                         if (rr < 0f) continue;
                         bestScore = cov; bestReach = rr; bestP = p; bestJ = anchorPosIdx;   // resume scan at the anchor
@@ -3649,6 +3688,7 @@ namespace RunecraftHelper
                             if (!ExpPropCovers(inp, pFired, anchorPos) && ExpDistSq(p, anchorPos) > r2) continue;
                             double cov = ExpCoverGain(inp, captured, p, r2, out _);
                             if (cov <= bestScore - 1e-6 && bestJ >= 0) continue;       // spine cell already as good
+                            if (HitsLater(p)) continue;
                             float rr = ExpReach(data, bpr, doors, node, p, effDist);
                             if (rr < 0f) continue;
 
@@ -3664,6 +3704,56 @@ namespace RunecraftHelper
                             {
                                 bestScore = cov; bestReach = rr; bestP = p; bestJ = nj;
                                 bestPZ = zs[nj];
+                            }
+                        }
+                    }
+                }
+
+                // ORDER-KEEPING ring: every covering cell on the line also took a later anchor (two monoliths side
+                // by side). Try the anchor's own blast edge all around it -- the far side from the neighbour
+                // usually takes this one alone. Only if no such point exists is the order broken (logged).
+                if (bestJ < 0 && fallbackJ >= 0)
+                {
+                    float rr0 = MathF.Sqrt(r2) * 0.95f;
+                    const int Seg = 32;
+                    double ringBest = double.NegativeInfinity;
+                    for (int sIdx = 0; sIdx < Seg; sIdx++)
+                    {
+                        double a = 2.0 * Math.PI * sIdx / Seg;
+                        var p = anchorPos + new Vector2((float)Math.Cos(a) * rr0, (float)Math.Sin(a) * rr0);
+                        if (!ExpIsWalkable(data, bpr, doors, p) || HitsLater(p)) continue;
+                        double cov = ExpCoverGain(inp, captured, p, r2, out _);
+                        // Prefer coverage, then the point nearest the chain head (cheapest hop).
+                        double score = cov - (Vector2.Distance(node, p) * 1e-4);
+                        if (score <= ringBest) continue;
+                        float rr = ExpReach(data, bpr, doors, node, p, effDist);
+                        if (rr < 0f) continue;
+                        ringBest = score; bestReach = rr; bestP = p;
+                        bestPZ = at >= 0 ? inp.TWorld[at].Z : zs[anchorPosIdx];
+                        bestJ = anchorPosIdx;
+                    }
+
+                    if (bestJ >= 0)
+                        ExpLog(inp, $"    [order] charge moved to ({bestP.X:F0},{bestP.Y:F0}) beside the anchor so a LATER monolith is not taken early");
+                    else
+                    {
+                        // Is a clean point reachable in principle, just not from here? Then bridge closer (below)
+                        // instead of breaking the order; only when the ring has no walkable clean point at all.
+                        bool cleanExists = false;
+                        for (int sIdx = 0; sIdx < Seg && !cleanExists; sIdx++)
+                        {
+                            double a = 2.0 * Math.PI * sIdx / Seg;
+                            var p = anchorPos + new Vector2((float)Math.Cos(a) * rr0, (float)Math.Sin(a) * rr0);
+                            cleanExists = ExpIsWalkable(data, bpr, doors, p) && !HitsLater(p);
+                        }
+
+                        if (!cleanExists)
+                        {
+                            float rr = ExpReach(data, bpr, doors, node, pts[fallbackJ], effDist);
+                            if (rr >= 0f)
+                            {
+                                bestJ = fallbackJ; bestReach = rr; bestP = pts[fallbackJ]; bestPZ = zs[fallbackJ];
+                                ExpLog(inp, $"    [order] ⚠ no point takes this anchor without a LATER one — order broken here");
                             }
                         }
                     }
@@ -3694,10 +3784,19 @@ namespace RunecraftHelper
                 {
                     // Bridge: the FURTHEST reachable cell toward the anchor (scan from the anchor back to node).
                     int bridgeJ = -1; float br = 0f;
+                    int dirtyJ = -1; float dirtyR = 0f;
                     for (int j = anchorPosIdx; j > nodeIdx; j--)
                     {
                         float rr = ExpReach(data, bpr, doors, node, pts[j], effDist);
-                        if (rr >= 0f) { bridgeJ = j; br = rr; break; }
+                        if (rr < 0f) continue;
+                        if (HitsLater(pts[j])) { if (dirtyJ < 0) { dirtyJ = j; dirtyR = rr; } continue; }
+                        bridgeJ = j; br = rr; break;
+                    }
+
+                    if (bridgeJ < 0 && dirtyJ >= 0)
+                    {
+                        bridgeJ = dirtyJ; br = dirtyR;
+                        ExpLog(inp, "    [order] ⚠ the only bridge forward also takes a LATER anchor");
                     }
 
                     if (bridgeJ < 0)
@@ -3718,7 +3817,7 @@ namespace RunecraftHelper
                     for (int j = bridgeJ - 1; j >= Math.Max(nodeIdx + 1, bridgeJ - pickBand); j--)
                     {
                         int cnt = ExpCountUncovered(inp, captured, pts[j], r2);
-                        if (cnt > chosenCnt) { chosenCnt = cnt; chosenJ = j; }
+                        if (cnt > chosenCnt && !HitsLater(pts[j])) { chosenCnt = cnt; chosenJ = j; }
                     }
 
                     float chosenReach = chosenJ == bridgeJ ? br : ExpReach(data, bpr, doors, node, pts[chosenJ], effDist);
@@ -3830,7 +3929,8 @@ namespace RunecraftHelper
                         $"budget-aware, branch from nearest charge ---");
 
             int guard = 0;
-            while (inp.Budget - route.Count > 0 && guard++ < spare0 + 8)
+            var skipC = new HashSet<int>();   // clusters rejected for taking an anchor out of order
+            while (inp.Budget - route.Count > 0 && guard++ < spare0 + 8 + n)
             {
                 int remaining = inp.Budget - route.Count;
 
@@ -3847,10 +3947,10 @@ namespace RunecraftHelper
                 // ON the path; and it's attached where it flows (det→cluster→anchor), not as a dead-end spur off the
                 // nearest node. Ties (equal-weight lone markers each one charge) break to the nearer cluster so the
                 // spares sweep compactly instead of zig-zagging.
-                Vector2 bestC = default; double bestScore = 0, bestGain = 0; int bestCnt = 0, bestHops = 0; float bestZ = 0, bestPath = float.MaxValue; int bestStart = ExpNoEdge;
+                Vector2 bestC = default; double bestScore = 0, bestGain = 0; int bestCnt = 0, bestHops = 0; float bestZ = 0, bestPath = float.MaxValue; int bestStart = ExpNoEdge; int bestCi = -1;
                 for (int c = 0; c < n; c++)
                 {
-                    if (captured[c]) continue;
+                    if (captured[c] || skipC.Contains(c)) continue;
                     Vector2 cand = tPos[c];
 
                     int cnt = 0; double gain = 0;
@@ -3866,7 +3966,7 @@ namespace RunecraftHelper
 
                     double score = gain / hops;                                   // value per charge spent
                     if (score > bestScore + 1e-9 || (score > bestScore - 1e-9 && outPath < bestPath))   // higher value, or equal value & nearer
-                    { bestScore = score; bestC = cand; bestGain = gain; bestCnt = cnt; bestHops = hops; bestZ = tWorld[c].Z; bestPath = outPath; bestStart = si; }
+                    { bestScore = score; bestC = cand; bestGain = gain; bestCnt = cnt; bestHops = hops; bestZ = tWorld[c].Z; bestPath = outPath; bestStart = si; bestCi = c; }
                 }
 
                 if (bestScore <= 0 || bestStart == ExpNoEdge)
@@ -3994,6 +4094,17 @@ namespace RunecraftHelper
                     if (!aborted && ExpReach(data, bpr, doors, node, reconTarget, effDist) < 0f) aborted = true;   // budget ran out, still broken
                 }
 
+                // Order-keeping: a detour spliced in before the charge that takes an anchor must not take that
+                // anchor itself (it would be dug up out of turn). Drop this cluster and look for another.
+                if (!aborted && inp.KeepAnchorOrder && ExpBranchTakesLaterAnchor(inp, route, bestStart, branch, r2))
+                {
+                    Array.Copy(capSnapshot, captured, captured.Length);
+                    extra = extraBefore;
+                    skipC.Add(bestCi);
+                    ExpLog(inp, "  [order] detour would set off a monolith before its turn — skip this cluster");
+                    continue;
+                }
+
                 if (aborted)
                 {
                     Array.Copy(capSnapshot, captured, captured.Length);   // roll back — never splice a broken chain
@@ -4010,6 +4121,40 @@ namespace RunecraftHelper
             }
 
             return extra;
+        }
+
+        // Would any charge of `branch` (to be inserted after route[start]) take a primary anchor whose own
+        // capturing charge comes LATER in the route? Then that anchor goes off early -- out of its order.
+        private static bool ExpBranchTakesLaterAnchor(ExpRouteInputs inp, List<ExpRoutePoint> route, int start,
+                                                      List<ExpRoutePoint> branch, float r2)
+        {
+            for (int u = 0; u < inp.TPos.Count; u++)
+            {
+                if (u >= inp.TPrimary.Count || !inp.TPrimary[u]) continue;
+                int cap = -1;
+                for (int i = 0; i < route.Count && cap < 0; i++)
+                {
+                    var f = ExpTriggeredProps(inp, route[i].Grid, r2);
+                    if (ExpDistSq(route[i].Grid, inp.TPos[u]) <= r2 || ExpPropCovers(inp, f, inp.TPos[u])) cap = i;
+                }
+
+                if (cap <= start) continue;   // taken before the splice point (or never): no reorder possible
+                bool taken = false;
+                foreach (var b in branch)
+                {
+                    var f = ExpTriggeredProps(inp, b.Grid, r2);
+                    if (ExpDistSq(b.Grid, inp.TPos[u]) <= r2 || ExpPropCovers(inp, f, inp.TPos[u])) { taken = true; break; }
+                }
+
+                if (!taken) continue;
+                // Out of turn only if another anchor goes off between the splice and u's own charge (u would jump
+                // ahead of it), or u is the player's finale.
+                if (inp.FinalePos.HasValue && inp.TPos[u] == inp.FinalePos.Value) return true;
+                for (int i = start + 1; i < cap; i++)
+                    if (route[i].Captured > 0 && ExpRouteTakesPrimary(inp, route[i].Grid, r2)) return true;
+            }
+
+            return false;
         }
 
         // Drop charges that capture nothing AND whose removal keeps the rope connected (predecessor reaches the
@@ -4047,6 +4192,7 @@ namespace RunecraftHelper
                             if (!ExpIsWalkable(data, bpr, doors, x)) continue;
                             float r1 = ExpReach(data, bpr, doors, prev, x, inp.EffDist);
                             if (r1 < 0f || ExpReach(data, bpr, doors, x, next, inp.EffDist) < 0f) continue;
+                            if (inp.KeepAnchorOrder && ExpTouchesAnchor(inp, x)) continue;   // would set one off early
                             float z = 0.5f * (p.World.Z + route[i + 1].World.Z);
                             ExpLog(inp, $"  merge idle charges ({p.Grid.X:F0},{p.Grid.Y:F0})+({route[i + 1].Grid.X:F0},{route[i + 1].Grid.Y:F0}) → ({x.X:F0},{x.Y:F0})");
                             route[i] = new ExpRoutePoint(x, ExpGridToWorld(x, z), 0, 0, x, z,
@@ -4060,6 +4206,24 @@ namespace RunecraftHelper
                     }
                 }
             }
+        }
+
+        // Does a charge at p take any primary anchor (own blast or a prop it sets off)?
+        private static bool ExpRouteTakesPrimary(ExpRouteInputs inp, Vector2 p, float r2)
+        {
+            var f = ExpTriggeredProps(inp, p, r2);
+            for (int u = 0; u < inp.TPos.Count && u < inp.TPrimary.Count; u++)
+                if (inp.TPrimary[u] && (ExpDistSq(p, inp.TPos[u]) <= r2 || ExpPropCovers(inp, f, inp.TPos[u]))) return true;
+            return false;
+        }
+
+        // Is p inside the blast range of any primary anchor (own radius only)?
+        private static bool ExpTouchesAnchor(ExpRouteInputs inp, Vector2 p)
+        {
+            float r2 = inp.EffRadius * inp.EffRadius;
+            for (int u = 0; u < inp.TPos.Count && u < inp.TPrimary.Count; u++)
+                if (inp.TPrimary[u] && ExpDistSq(p, inp.TPos[u]) <= r2) return true;
+            return false;
         }
 
         // Pick where to SPLICE a spare detour to a secondary cluster so the chain stays connected. A detour
@@ -4294,6 +4458,8 @@ namespace RunecraftHelper
             // polyline that edge-places coverage charges (anchor at the forward blast EDGE, not dead-centre) and
             // compacts the chain forward so the next charge starts further along and may grab the next anchor by radius.
             var captured = new bool[n];
+            inp.KeepAnchorOrder = inp.ChainOrder || inp.ForcedOrder != null || inp.FinaleKey != 0;
+            inp.FinalePos = inp.KeepAnchorOrder && ordered.Count > 1 ? ordered[^1] : null;
             var route = ExpPlaceAlongSpine(inp, spinePts, spineZs, spineAnchorIdx, ordered, r2, captured, out double weight);
 
             int coveredAnchors = 0;
