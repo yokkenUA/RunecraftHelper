@@ -4831,64 +4831,164 @@ namespace RunecraftHelper
             // Truncating keeps orders comparable AND models the placer, so front-loading a strong rune wins
             // when the tail cannot be afforded. Recipe rewards have to be counted here for the same reason:
             // they only cancel as a constant while every order reaches every anchor.
-            (double Value, int Charges, int Reached) Score(List<int> ord)
+            // PHYSICAL go-off order. The tour visits anchors in `ord`, but the charges laid along a leg also set
+            // off every anchor the walk passes close to -- a monolith beside the path goes off BEFORE the one the
+            // leg is heading for. Scoring `ord` as if each anchor went off in its own turn priced orders the
+            // placer can never deliver (sim P: "L5 second" walked past L3 and L4, so they went off first and the
+            // rune L5 was moved forward for reached neither). pass[from+1][to] lists, for the A* path of each leg,
+            // the anchors within reach of it, in walking order. Built once from real paths, used by every score.
+            int m = geo.Count;
+            List<(int G, float At)>[,]? pass = null;
+            if (m >= 3 && m <= 24)
             {
-                double cum = 0.0, sum = 0.0, rewards = 0.0;
-                ulong seen = seed;
-                bool power = false;
-                float walked = 0f;
-                int charges = 0, reached = 0;
-                for (int i = 0; i < ord.Count; i++)
+                var pos = new Vector2[m];
+                for (int g = 0; g < m; g++) pos[g] = inp.TPos[anchors[g]];
+                float passR = inp.EffRadius * 0.85f;
+                float passR2 = passR * passR;
+                var passL = new List<(int G, float At)>[m + 1, m];
+                var data = inp.WalkData; int bpr = inp.Bpr; var doors = inp.Doors;
+                // One A* per unordered pair: the path b->a is a->b walked backwards, so the reverse leg gets the
+                // same passed anchors with their positions mirrored (arc length - at).
+                for (int fi = 0; fi <= m; fi++)
+                    for (int to = 0; to < m; to++)
+                        passL[fi, to] = new List<(int G, float At)>();
+                Parallel.For(0, m + 1, fi =>
                 {
-                    walked += i == 0 ? ddet[ord[0]] : dmat[ord[i - 1], ord[i]];
-                    int need = Math.Max(1, (int)Math.Ceiling(walked / effDist));
-                    if (need > inp.Budget) break;
-
-                    charges = need;
-                    reached = i + 1;
-
-                    int t = anchors[ord[i]];
-                    double up;
-                    if (maskModel)
+                    Vector2 from = fi == 0 ? inp.DetonatorPos : pos[fi - 1];
+                    for (int to = fi; to < m; to++)          // fi-1 < to: each anchor pair once, det legs all
                     {
-                        // Per order, each monolith propagates the best of ITS runes not already in the chain:
-                        // a monolith whose Opulent was taken upstream still counts for its Bond. A committed
-                        // monolith has a one-bit mask, so it gets its rune or (if spent) nothing.
-                        double k = power || inp.TEmpowered[t] ? inp.PowerFactor : 1.0;
-                        ulong free = inp.TRuneMask[t] & ~seen;
-                        int pick = -1;
-                        up = 0.0;
-                        for (int b = 0; free != 0UL && b < 64; b++, free >>= 1)
+                        List<Vector2>? path = data != null
+                            ? WalkablePathfinder.FindPath(data, bpr, from, pos[to], doors)
+                            : null;
+                        path ??= new List<Vector2> { from, pos[to] };
+                        float total = 0f;
+                        for (int q = 1; q < path.Count; q++) total += Vector2.Distance(path[q - 1], path[q]);
+                        var fwd = passL[fi, to];
+                        var back = fi > 0 ? passL[to + 1, fi - 1] : null;
+                        for (int j = 0; j < m; j++)
                         {
-                            if ((free & 1UL) == 0UL || b >= runeUp!.Length) continue;
-                            double u = runeUp[b] * k;
-                            if (u > up) { up = u; pick = b; }
+                            if (j == to || j == fi - 1) continue;
+                            float best = float.MaxValue, at = 0f, arc = 0f;
+                            for (int q = 1; q < path.Count; q++)
+                            {
+                                var a = path[q - 1]; var b = path[q];
+                                var ab = b - a; float l2 = ab.LengthSquared(); float seg = MathF.Sqrt(l2);
+                                float tt = l2 > 1e-6f ? Math.Clamp(Vector2.Dot(pos[j] - a, ab) / l2, 0f, 1f) : 0f;
+                                float d2 = Vector2.DistanceSquared(a + (ab * tt), pos[j]);
+                                if (d2 < best) { best = d2; at = arc + (seg * tt); }
+                                arc += seg;
+                            }
+
+                            if (best > passR2) continue;
+                            fwd.Add((j, at));
+                            back?.Add((j, total - at));
                         }
 
-                        if (pick >= 0)
-                        {
-                            seen |= 1UL << pick;
-                            if (pick == inp.PowerRuneId) power = true;   // empowers every rune after it
-                        }
+                        fwd.Sort((x, y) => x.At.CompareTo(y.At));
+                        back?.Sort((x, y) => x.At.CompareTo(y.At));
                     }
-                    else
+                });
+                pass = passL;
+            }
+
+            // Walk `ord` the way the placer will: skip anchors already gone, and on each leg let every anchor the
+            // path passes go off before the leg's own target. `visit` gets the anchors in that go-off order;
+            // returns false from `step` to stop (budget).
+            var goneBuf = new bool[m];
+            void Walkthrough(List<int> ord, Func<float, bool> step, Action<int> visit)
+            {
+                var gone = goneBuf;
+                Array.Clear(gone);
+                int cur = -1;
+                float walked = 0f;
+                foreach (int g in ord)
+                {
+                    if (gone[g]) continue;
+                    walked += cur < 0 ? ddet[g] : dmat[cur, g];
+                    if (!step(walked)) return;
+                    if (pass != null)
+                        foreach (var (j, _) in pass[cur + 1, g])
+                            if (!gone[j]) { gone[j] = true; visit(j); }
+                    gone[g] = true;
+                    visit(g);
+                    cur = g;
+                }
+            }
+
+            // Score state lives outside so the two delegates are built ONCE: Score runs thousands of times
+            // (every permutation of <= 7 anchors), and per-call closures made it the dominant cost.
+            double sCum = 0.0, sSum = 0.0, sRewards = 0.0;
+            ulong sSeen = 0UL;
+            bool sPower = false;
+            int sCharges = 0, sReached = 0;
+            Func<float, bool> scoreStep = walked =>
+            {
+                int need = Math.Max(1, (int)Math.Ceiling(walked / effDist));
+                if (need > inp.Budget) return false;
+                sCharges = need;
+                return true;
+            };
+            Action<int> scoreVisit = g =>
+            {
+                sReached++;
+                int t = anchors[g];
+                double up;
+                if (maskModel)
+                {
+                    // Per order, each monolith propagates the best of ITS runes not already in the chain:
+                    // a monolith whose Opulent was taken upstream still counts for its Bond. A committed
+                    // monolith has a one-bit mask, so it gets its rune or (if spent) nothing.
+                    double k = sPower || inp.TEmpowered[t] ? inp.PowerFactor : 1.0;
+                    ulong free = inp.TRuneMask[t] & ~sSeen;
+                    int pick = -1;
+                    up = 0.0;
+                    for (int b = 0; free != 0UL && b < 64; b++, free >>= 1)
                     {
-                        up = inp.TUplift[t];
-                        int rid = inp.TRuneId[t];
-                        if (up > 0.0 && rid >= 0 && rid < 64)
-                        {
-                            ulong bit = 1UL << rid;
-                            if ((seen & bit) != 0) up = 0.0;   // duplicates do not stack
-                            else seen |= bit;
-                        }
+                        if ((free & 1UL) == 0UL || b >= runeUp!.Length) continue;
+                        double u = runeUp[b] * k;
+                        if (u > up) { up = u; pick = b; }
                     }
 
-                    cum += up;
-                    sum += inp.TWaves[t] * cum;
-                    rewards += inp.TReward[t];
+                    if (pick >= 0)
+                    {
+                        sSeen |= 1UL << pick;
+                        if (pick == inp.PowerRuneId) sPower = true;   // empowers every rune after it
+                    }
+                }
+                else
+                {
+                    up = inp.TUplift[t];
+                    int rid = inp.TRuneId[t];
+                    if (up > 0.0 && rid >= 0 && rid < 64)
+                    {
+                        ulong bit = 1UL << rid;
+                        if ((sSeen & bit) != 0) up = 0.0;   // duplicates do not stack
+                        else sSeen |= bit;
+                    }
                 }
 
-                return ((inp.ChainBaseEx * sum) + rewards, charges, reached);
+                sCum += up;
+                sSum += inp.TWaves[t] * sCum;
+                sRewards += inp.TReward[t];
+            };
+
+            (double Value, int Charges, int Reached) Score(List<int> ord)
+            {
+                sCum = 0.0; sSum = 0.0; sRewards = 0.0;
+                sSeen = seed;
+                sPower = false;
+                sCharges = 0; sReached = 0;
+                Walkthrough(ord, scoreStep, scoreVisit);
+                return ((inp.ChainBaseEx * sSum) + sRewards, sCharges, sReached);
+            }
+
+            // The order anchors actually go off in when `ord` is walked (no budget cut): what the spine, the
+            // placer and the order window should follow.
+            List<int> Effective(List<int> ord)
+            {
+                var eff = new List<int>(m);
+                Walkthrough(ord, _ => true, g => eff.Add(g));
+                return eff;
             }
 
             double J(List<int> ord)
@@ -4975,18 +5075,29 @@ namespace RunecraftHelper
                         $"{bestSc.Charges} chg reaching {bestSc.Reached}/{geo.Count} ⇒ J={bestJ:F0}" +
                         (bestFull != geoFull ? $"  (full tours {geoFull} vs {bestFull} chg)" : string.Empty));
 
-            if (!(bestJ > geoJ + 1e-6))
-            {
+            bool reordered = bestJ > geoJ + 1e-6;
+            var chosen = reordered ? bestOrd : geo;
+            if (reordered)
+                ExpLog(inp, $"  REORDERED: +{bestSc.Value - geoSc.Value:F0} ex for " +
+                            $"{bestSc.Charges - geoSc.Charges:+0;-0;0} charge(s) @ {ExpChargeOpportunityEx:F0} ex" +
+                            (bestSc.Reached != geoSc.Reached
+                                ? $", reaching {bestSc.Reached} anchors instead of {geoSc.Reached}"
+                                : string.Empty));
+            else
                 ExpLog(inp, "  keeping the geometric order (no order propagates more than it costs)");
-                return null;
-            }
 
-            ExpLog(inp, $"  REORDERED: +{bestSc.Value - geoSc.Value:F0} ex for " +
-                        $"{bestSc.Charges - geoSc.Charges:+0;-0;0} charge(s) @ {ExpChargeOpportunityEx:F0} ex" +
-                        (bestSc.Reached != geoSc.Reached
-                            ? $", reaching {bestSc.Reached} anchors instead of {geoSc.Reached}"
-                            : string.Empty));
-            return bestOrd;
+            // Hand back the order things really go off in, so the spine, the charges and the order window all
+            // follow it instead of a visit order the walk would not keep.
+            var eff = Effective(chosen);
+            bool same = eff.Count == chosen.Count;
+            for (int i = 0; same && i < eff.Count; i++) same = eff[i] == chosen[i];
+            if (!same)
+                ExpLog(inp, $"  [physical] anchors passed on the way go off first: visit order " +
+                            $"{string.Join(",", chosen)} ⇒ go-off order {string.Join(",", eff)}");
+
+            bool sameAsGeo = eff.Count == geo.Count;
+            for (int i = 0; sameAsGeo && i < eff.Count; i++) sameAsGeo = eff[i] == geo[i];
+            return sameAsGeo ? null : eff;
         }
 
         // FULL route on the in-game LARGE map (Tab): white dot = anchor, gold line = order, blue numbered
