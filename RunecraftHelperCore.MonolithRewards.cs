@@ -344,6 +344,11 @@ namespace RunecraftHelper
 
             bool showPrice = this.Settings.DrawMonolithValueOnMap;
             bool showGlow = this.Settings.ShowGlowRunes;
+            bool grandMap = this.ExpCurrentIsGrand();
+            // On Grand, rune names on the map only while the plan routes by runes (Runes, or Auto resolving
+            // to Runes); under any other strategy they are noise (user request 2026-12-22).
+            bool mapRunes = grandMap && this.ExpActiveStrategy() == ExpStrategy.Runes;
+            if (grandMap && !mapRunes) showGlow = false;
 
             foreach (var v in this.monolithViews)
             {
@@ -406,7 +411,10 @@ namespace RunecraftHelper
                         parts.Add((sn, MapStopNoCol, ImGui.CalcTextSize(sn).X * k));
                     }
 
-                    if (runeMode != MapRuneMode.None && !string.IsNullOrEmpty(runeName))
+                    // Rune name only on a Grand (logbook) expedition: on a normal one the chain is short and the
+                    // name only crowds the pill (user request 2026-12-22). runeMode still applies there -- it is
+                    // what keeps the glow row from drawing the same runes above the pill instead.
+                    if (runeMode != MapRuneMode.None && !string.IsNullOrEmpty(runeName) && mapRunes)
                         parts.Add((runeName, runeCol, ImGui.CalcTextSize(runeName).X * k));
                     if (v.Best > 0)
                     {
