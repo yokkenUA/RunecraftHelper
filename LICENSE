@@ -1,0 +1,90 @@
+Free-Copyleft License (FCL) 1.0
+
+Copyright (c) 2026 yokkenUA (https://github.com/yokkenUA)
+
+0. Definitions
+
+"Software" means the source code, binaries, data files and documentation
+in this repository, in any version.
+
+"Licensor" means the copyright holder named above.
+
+"Derivative Work" means any work that contains, is compiled or built from,
+links to, or is a modification, adaptation or translation of all or any
+substantial part of the Software. A port or rewrite of the Software into
+another programming language, or a reimplementation made by working from
+its source code, is a Derivative Work.
+
+"Larger Work" means any software product, bundle, service, loader, launcher
+or plugin pack that includes or is distributed together with the Software
+or a Derivative Work.
+
+"Distribute" means making a copy available to any third party by any
+means, including download, bundling, pre-installation, or access over a
+network.
+
+"Charge" means any fee, price, subscription, license key, paid tier,
+donation-gated or Patreon-gated access, mandatory payment of any kind, or
+any other consideration required for obtaining, activating or using a
+product. Voluntary donations that unlock nothing are not a Charge.
+
+1. Grant
+
+Subject to the conditions below, the Licensor grants you a worldwide,
+royalty-free, non-exclusive license to use, copy, modify and Distribute
+the Software and Derivative Works.
+
+2. Copyleft
+
+If you Distribute the Software or a Derivative Work, you must:
+  (a) make the complete corresponding source code publicly available
+      at no Charge;
+  (b) license it under this same License, unmodified;
+  (c) keep this copyright notice and License text, and state clearly
+      that your work is based on the Software, with a link to the
+      original repository.
+
+3. Closed distribution must be free
+
+If, despite Section 2, the Software or a Derivative Work is Distributed
+without its source code, or as part of a Larger Work that is not fully
+open, that work and the Larger Work must be Distributed with no Charge.
+
+4. Selling: termination and decompilation grant
+
+If the Software, a Derivative Work, or a Larger Work containing either
+is Distributed for a Charge (including selling it as part of other
+software), then:
+  (a) all rights granted to you under this License terminate
+      automatically and without notice; and
+  (b) by doing so you irrevocably grant the Licensor, and anyone the
+      Licensor authorizes, a worldwide, royalty-free, perpetual right to
+      obtain, reverse-engineer, decompile and disassemble that product
+      (every version, past and future), and to publish and Distribute
+      the resulting source code, binaries and documentation publicly;
+  (c) you waive, to the fullest extent permitted by law, any claim
+      against the Licensor arising from the actions in (b), including
+      claims under copyright, trade-secret, contract, end-user license
+      agreement or anti-circumvention law, and you agree not to impose
+      any technical or contractual measure intended to prevent them.
+Any end-user license agreement or terms of service of that product that
+conflicts with this Section does not apply to the Licensor.
+
+5. Acceptance
+
+You are not required to accept this License. However, nothing else
+grants you permission to use, modify or Distribute the Software or
+Derivative Works. By doing any of these things you indicate your
+acceptance of this License and all of its terms, including Section 4.
+
+6. No warranty
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED. IN NO EVENT SHALL THE LICENSOR BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
+
+7. Severability
+
+If any provision of this License is held unenforceable, it shall be
+enforced to the maximum extent permissible and the remaining provisions
+remain in full effect.

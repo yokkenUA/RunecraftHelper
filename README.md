@@ -92,6 +92,18 @@ and a **Refresh now** button.
 - Built as a plugin for [GameHelper2](https://github.com/Gordin/GameHelper2).
 - Prices courtesy of [poe.ninja](https://poe.ninja).
 
+## License
+
+[Free-Copyleft License 1.0](LICENSE) — free to use, modify and share, on these terms:
+
+- Any derivative work, including ports to another language, must stay open source under the same license and credit this repository.
+- If the code ends up in closed-source software or as part of another product, that product must be free of charge.
+- Selling it, or any product that contains it, ends your license and gives the author the right to decompile that product and publish the result.
+
+Releases published before this change stay under the license they were released with.
+
+**RU:** код можно свободно использовать и менять, но производные работы (включая порты на другие языки) должны оставаться открытыми под этой же лицензией. Закрытый софт или продукт, в который входит этот код, обязан быть бесплатным. При продаже лицензия прекращается, и автор получает право декомпилировать такой продукт и опубликовать результат.
+
 ## Disclaimer
 
 This is a read-only overlay tool for personal use. Use at your own risk and in accordance with the game's terms of service.
