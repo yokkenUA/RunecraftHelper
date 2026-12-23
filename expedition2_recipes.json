@@ -306,7 +306,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 654,
+    "idx": 656,
     "id": "Metadata/Items/SoulCores/RuneAccuracyLesser",
     "name": "Lesser Vision Rune"
    },
@@ -329,7 +329,7 @@
     "Momentum"
    ],
    "reward": {
-    "idx": 646,
+    "idx": 648,
     "id": "Metadata/Items/SoulCores/RuneColdLesser",
     "name": "Lesser Glacial Rune"
    },
@@ -352,7 +352,7 @@
     "Tempest"
    ],
    "reward": {
-    "idx": 679,
+    "idx": 681,
     "id": "Metadata/Items/SoulCores/RuneDexterityLesser",
     "name": "Lesser Adept Rune"
    },
@@ -375,7 +375,7 @@
     "Momentum"
    ],
    "reward": {
-    "idx": 648,
+    "idx": 650,
     "id": "Metadata/Items/SoulCores/RuneEnhanceLesser",
     "name": "Lesser Iron Rune"
    },
@@ -398,7 +398,7 @@
     "Momentum"
    ],
    "reward": {
-    "idx": 645,
+    "idx": 647,
     "id": "Metadata/Items/SoulCores/RuneFireLesser",
     "name": "Lesser Desert Rune"
    },
@@ -421,7 +421,7 @@
     "Tempest"
    ],
    "reward": {
-    "idx": 683,
+    "idx": 685,
     "id": "Metadata/Items/SoulCores/RuneIntelligenceLesser",
     "name": "Lesser Resolve Rune"
    },
@@ -444,7 +444,7 @@
     "Moon"
    ],
    "reward": {
-    "idx": 651,
+    "idx": 653,
     "id": "Metadata/Items/SoulCores/RuneLifeRecoveryLesser",
     "name": "Lesser Rebirth Rune"
    },
@@ -467,7 +467,7 @@
     "Momentum"
    ],
    "reward": {
-    "idx": 647,
+    "idx": 649,
     "id": "Metadata/Items/SoulCores/RuneLightningLesser",
     "name": "Lesser Storm Rune"
    },
@@ -490,7 +490,7 @@
     "Cold"
    ],
    "reward": {
-    "idx": 652,
+    "idx": 654,
     "id": "Metadata/Items/SoulCores/RuneManaRecoveryLesser",
     "name": "Lesser Inspiration Rune"
    },
@@ -513,7 +513,7 @@
     "Tempest"
    ],
    "reward": {
-    "idx": 675,
+    "idx": 677,
     "id": "Metadata/Items/SoulCores/RuneStrengthLesser",
     "name": "Lesser Robust Rune"
    },
@@ -536,7 +536,7 @@
     "Cold"
    ],
    "reward": {
-    "idx": 653,
+    "idx": 655,
     "id": "Metadata/Items/SoulCores/RuneStunLesser",
     "name": "Lesser Stone Rune"
    },
@@ -559,7 +559,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 649,
+    "idx": 651,
     "id": "Metadata/Items/SoulCores/RuneLifeLesser",
     "name": "Lesser Body Rune"
    },
@@ -582,7 +582,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 650,
+    "idx": 652,
     "id": "Metadata/Items/SoulCores/RuneManaLesser",
     "name": "Lesser Mind Rune"
    },
@@ -605,7 +605,7 @@
     "Moon"
    ],
    "reward": {
-    "idx": 5212,
+    "idx": 5225,
     "id": "Metadata/Items/SoulCores/RuneWard1Lesser",
     "name": "Lesser Ward Rune"
    },
@@ -628,7 +628,7 @@
     "Tidal"
    ],
    "reward": {
-    "idx": 5216,
+    "idx": 5229,
     "id": "Metadata/Items/SoulCores/RuneWard2Lesser",
     "name": "Lesser Charging Rune"
    },
@@ -651,7 +651,7 @@
     "Protective"
    ],
    "reward": {
-    "idx": 644,
+    "idx": 646,
     "id": "Metadata/Items/SoulCores/RuneAccuracy",
     "name": "Vision Rune"
    },
@@ -674,7 +674,7 @@
     "Cyclonic"
    ],
    "reward": {
-    "idx": 636,
+    "idx": 638,
     "id": "Metadata/Items/SoulCores/RuneCold",
     "name": "Glacial Rune"
    },
@@ -697,7 +697,7 @@
     "Vision"
    ],
    "reward": {
-    "idx": 680,
+    "idx": 682,
     "id": "Metadata/Items/SoulCores/RuneDexterity",
     "name": "Adept Rune"
    },
@@ -720,7 +720,7 @@
     "Cyclonic"
    ],
    "reward": {
-    "idx": 638,
+    "idx": 640,
     "id": "Metadata/Items/SoulCores/RuneEnhance",
     "name": "Iron Rune"
    },
@@ -743,7 +743,7 @@
     "Cyclonic"
    ],
    "reward": {
-    "idx": 635,
+    "idx": 637,
     "id": "Metadata/Items/SoulCores/RuneFire",
     "name": "Desert Rune"
    },
@@ -766,7 +766,7 @@
     "Vision"
    ],
    "reward": {
-    "idx": 684,
+    "idx": 686,
     "id": "Metadata/Items/SoulCores/RuneIntelligence",
     "name": "Resolve Rune"
    },
@@ -789,7 +789,7 @@
     "Gasp"
    ],
    "reward": {
-    "idx": 639,
+    "idx": 641,
     "id": "Metadata/Items/SoulCores/RuneLife",
     "name": "Body Rune"
    },
@@ -812,7 +812,7 @@
     "Protective"
    ],
    "reward": {
-    "idx": 641,
+    "idx": 643,
     "id": "Metadata/Items/SoulCores/RuneLifeRecovery",
     "name": "Rebirth Rune"
    },
@@ -835,7 +835,7 @@
     "Cyclonic"
    ],
    "reward": {
-    "idx": 637,
+    "idx": 639,
     "id": "Metadata/Items/SoulCores/RuneLightning",
     "name": "Storm Rune"
    },
@@ -858,7 +858,7 @@
     "Fire"
    ],
    "reward": {
-    "idx": 640,
+    "idx": 642,
     "id": "Metadata/Items/SoulCores/RuneMana",
     "name": "Mind Rune"
    },
@@ -881,7 +881,7 @@
     "Protective"
    ],
    "reward": {
-    "idx": 642,
+    "idx": 644,
     "id": "Metadata/Items/SoulCores/RuneManaRecovery",
     "name": "Inspiration Rune"
    },
@@ -904,7 +904,7 @@
     "Vision"
    ],
    "reward": {
-    "idx": 676,
+    "idx": 678,
     "id": "Metadata/Items/SoulCores/RuneStrength",
     "name": "Robust Rune"
    },
@@ -927,7 +927,7 @@
     "Tidal"
    ],
    "reward": {
-    "idx": 643,
+    "idx": 645,
     "id": "Metadata/Items/SoulCores/RuneStun",
     "name": "Stone Rune"
    },
@@ -950,7 +950,7 @@
     "Fire"
    ],
    "reward": {
-    "idx": 5213,
+    "idx": 5226,
     "id": "Metadata/Items/SoulCores/RuneWard1Normal",
     "name": "Ward Rune"
    },
@@ -1042,7 +1042,7 @@
     "Rebirth"
    ],
    "reward": {
-    "idx": 5189,
+    "idx": 5202,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy1",
     "name": "Runic Alloy"
    },
@@ -1224,7 +1224,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5217,
+    "idx": 5230,
     "id": "Metadata/Items/SoulCores/RuneWard2Normal",
     "name": "Charging Rune"
    },
@@ -1249,7 +1249,7 @@
     "Cold"
    ],
    "reward": {
-    "idx": 664,
+    "idx": 666,
     "id": "Metadata/Items/SoulCores/RuneAccuracyGreater",
     "name": "Greater Vision Rune"
    },
@@ -1274,7 +1274,7 @@
     "Rage"
    ],
    "reward": {
-    "idx": 656,
+    "idx": 658,
     "id": "Metadata/Items/SoulCores/RuneColdGreater",
     "name": "Greater Glacial Rune"
    },
@@ -1299,7 +1299,7 @@
     "Lightning"
    ],
    "reward": {
-    "idx": 681,
+    "idx": 683,
     "id": "Metadata/Items/SoulCores/RuneDexterityGreater",
     "name": "Greater Adept Rune"
    },
@@ -1324,7 +1324,7 @@
     "Celestial"
    ],
    "reward": {
-    "idx": 658,
+    "idx": 660,
     "id": "Metadata/Items/SoulCores/RuneEnhanceGreater",
     "name": "Greater Iron Rune"
    },
@@ -1349,7 +1349,7 @@
     "Earth"
    ],
    "reward": {
-    "idx": 655,
+    "idx": 657,
     "id": "Metadata/Items/SoulCores/RuneFireGreater",
     "name": "Greater Desert Rune"
    },
@@ -1374,7 +1374,7 @@
     "Earth"
    ],
    "reward": {
-    "idx": 685,
+    "idx": 687,
     "id": "Metadata/Items/SoulCores/RuneIntelligenceGreater",
     "name": "Greater Resolve Rune"
    },
@@ -1399,7 +1399,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 659,
+    "idx": 661,
     "id": "Metadata/Items/SoulCores/RuneLifeGreater",
     "name": "Greater Body Rune"
    },
@@ -1424,7 +1424,7 @@
     "Rebirth"
    ],
    "reward": {
-    "idx": 661,
+    "idx": 663,
     "id": "Metadata/Items/SoulCores/RuneLifeRecoveryGreater",
     "name": "Greater Rebirth Rune"
    },
@@ -1449,7 +1449,7 @@
     "Vision"
    ],
    "reward": {
-    "idx": 657,
+    "idx": 659,
     "id": "Metadata/Items/SoulCores/RuneLightningGreater",
     "name": "Greater Storm Rune"
    },
@@ -1474,7 +1474,7 @@
     "Rebirth"
    ],
    "reward": {
-    "idx": 660,
+    "idx": 662,
     "id": "Metadata/Items/SoulCores/RuneManaGreater",
     "name": "Greater Mind Rune"
    },
@@ -1499,7 +1499,7 @@
     "Rebirth"
    ],
    "reward": {
-    "idx": 662,
+    "idx": 664,
     "id": "Metadata/Items/SoulCores/RuneManaRecoveryGreater",
     "name": "Greater Inspiration Rune"
    },
@@ -1524,7 +1524,7 @@
     "Rage"
    ],
    "reward": {
-    "idx": 677,
+    "idx": 679,
     "id": "Metadata/Items/SoulCores/RuneStrengthGreater",
     "name": "Greater Robust Rune"
    },
@@ -1549,7 +1549,7 @@
     "Celestial"
    ],
    "reward": {
-    "idx": 663,
+    "idx": 665,
     "id": "Metadata/Items/SoulCores/RuneStunGreater",
     "name": "Greater Stone Rune"
    },
@@ -1574,7 +1574,7 @@
     "Lightning"
    ],
    "reward": {
-    "idx": 5214,
+    "idx": 5227,
     "id": "Metadata/Items/SoulCores/RuneWard1Greater",
     "name": "Greater Ward Rune"
    },
@@ -1599,7 +1599,7 @@
     "Fire"
    ],
    "reward": {
-    "idx": 5218,
+    "idx": 5231,
     "id": "Metadata/Items/SoulCores/RuneWard2Greater",
     "name": "Greater Charging Rune"
    },
@@ -1808,7 +1808,7 @@
     "Prismatic"
    ],
    "reward": {
-    "idx": 5189,
+    "idx": 5202,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy1",
     "name": "Runic Alloy"
    },
@@ -1833,7 +1833,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5190,
+    "idx": 5203,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy2",
     "name": "Adaptive Alloy"
    },
@@ -1933,7 +1933,7 @@
     "Bloodletting"
    ],
    "reward": {
-    "idx": 5191,
+    "idx": 5204,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy3",
     "name": "Protective Alloy"
    },
@@ -2058,7 +2058,7 @@
     "Tidal"
    ],
    "reward": {
-    "idx": 5192,
+    "idx": 5205,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy4",
     "name": "Expansive Alloy"
    },
@@ -2083,7 +2083,7 @@
     "Celestial"
    ],
    "reward": {
-    "idx": 5393,
+    "idx": 5406,
     "id": "Metadata/Items/Gems/SkillGemDetonateLiving",
     "name": "Detonate Living"
    },
@@ -2108,7 +2108,7 @@
     "Protective"
    ],
    "reward": {
-    "idx": 5396,
+    "idx": 5409,
     "id": "Metadata/Items/Gems/SkillGemEternalMarch",
     "name": "Eternal March"
    },
@@ -2133,7 +2133,7 @@
     "Lightning"
    ],
    "reward": {
-    "idx": 5403,
+    "idx": 5416,
     "id": "Metadata/Items/Gems/SkillGemFragmentsOfThePast",
     "name": "Fragments Of The Past"
    },
@@ -2158,7 +2158,7 @@
     "Fire"
    ],
    "reward": {
-    "idx": 5379,
+    "idx": 5392,
     "id": "Metadata/Items/Gems/SkillGemFrostflameNova",
     "name": "Frostflame Nova"
    },
@@ -2183,7 +2183,7 @@
     "Protective"
    ],
    "reward": {
-    "idx": 5388,
+    "idx": 5401,
     "id": "Metadata/Items/Gems/SkillGemRepulsion",
     "name": "Repulsion"
    },
@@ -2208,7 +2208,7 @@
     "Vision"
    ],
    "reward": {
-    "idx": 5405,
+    "idx": 5418,
     "id": "Metadata/Items/Gems/SkillGemConductiveRunes",
     "name": "Conductive Runes"
    },
@@ -2233,7 +2233,7 @@
     "Moon"
    ],
    "reward": {
-    "idx": 5374,
+    "idx": 5387,
     "id": "Metadata/Items/Gems/SupportGemConcussiveRunes",
     "name": "Concussive Runes"
    },
@@ -2258,7 +2258,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5395,
+    "idx": 5408,
     "id": "Metadata/Items/Gems/SkillGemBitterDead",
     "name": "Bitter Dead"
    },
@@ -2283,7 +2283,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5397,
+    "idx": 5410,
     "id": "Metadata/Items/Gems/SkillGemGrimPillars",
     "name": "Grim Pillars"
    },
@@ -2308,7 +2308,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5399,
+    "idx": 5412,
     "id": "Metadata/Items/Gems/SkillGemRemnantsOfKalguur",
     "name": "Remnants of Kalguur"
    },
@@ -2333,7 +2333,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5386,
+    "idx": 5399,
     "id": "Metadata/Items/Gems/SkillGemPoweredByVerisium",
     "name": "Powered by Verisium"
    },
@@ -2358,7 +2358,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5398,
+    "idx": 5411,
     "id": "Metadata/Items/Gems/SkillGemVerisiumManifestation",
     "name": "Verisium Manifestations"
    },
@@ -2383,7 +2383,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5385,
+    "idx": 5398,
     "id": "Metadata/Items/Gems/SupportGemRuneforgedBlades",
     "name": "Runeforged Blades"
    },
@@ -2408,7 +2408,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5409,
+    "idx": 5422,
     "id": "Metadata/Items/Gems/SupportGemScouringFlame",
     "name": "Scouring Flame"
    },
@@ -2433,7 +2433,7 @@
     "Tempest"
    ],
    "reward": {
-    "idx": 5408,
+    "idx": 5421,
     "id": "Metadata/Items/Gems/SkillGemAnimusSplinters",
     "name": "Animus Splinters"
    },
@@ -2458,7 +2458,7 @@
     "Fire"
    ],
    "reward": {
-    "idx": 5632,
+    "idx": 5664,
     "id": "Metadata/Items/Gems/SkillGemExplosiveTransmutation",
     "name": "Explosive Transmutation"
    },
@@ -2483,7 +2483,7 @@
     "Earth"
    ],
    "reward": {
-    "idx": 5381,
+    "idx": 5394,
     "id": "Metadata/Items/Gems/SkillGemHollowShell",
     "name": "Hollow Shell"
    },
@@ -2508,7 +2508,7 @@
     "Lightning"
    ],
    "reward": {
-    "idx": 5629,
+    "idx": 5661,
     "id": "Metadata/Items/Gems/SkillGemVoltaicBarrier",
     "name": "Voltaic Barrier"
    },
@@ -2533,7 +2533,7 @@
     "Cyclonic"
    ],
    "reward": {
-    "idx": 5402,
+    "idx": 5415,
     "id": "Metadata/Items/Gems/SkillGemWardboundMinions",
     "name": "Wardbound Minions"
    },
@@ -2558,7 +2558,7 @@
     "Rage"
    ],
    "reward": {
-    "idx": 5628,
+    "idx": 5660,
     "id": "Metadata/Items/Gems/SupportGemFistOfKalguur",
     "name": "Fist Of Kalguur"
    },
@@ -2583,7 +2583,7 @@
     "Cyclonic"
    ],
    "reward": {
-    "idx": 5401,
+    "idx": 5414,
     "id": "Metadata/Items/Gems/SupportGemRunicExtraction",
     "name": "Runic Extraction"
    },
@@ -2608,7 +2608,7 @@
     "Tempest"
    ],
    "reward": {
-    "idx": 5383,
+    "idx": 5396,
     "id": "Metadata/Items/Gems/SupportGemRunicInfusion",
     "name": "Runic Infusion"
    },
@@ -2633,7 +2633,7 @@
     "Tempest"
    ],
    "reward": {
-    "idx": 5633,
+    "idx": 5665,
     "id": "Metadata/Items/Gems/SkillGemRainOfBlades",
     "name": "Rain of Blades"
    },
@@ -2704,7 +2704,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 5220,
+    "idx": 5233,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial1",
     "name": "Warding Rune of Reinforcement"
    },
@@ -2729,7 +2729,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 5221,
+    "idx": 5234,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial2",
     "name": "Warding Rune of Protection"
    },
@@ -2754,7 +2754,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 5222,
+    "idx": 5235,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial3",
     "name": "Warding Rune of Disintegration"
    },
@@ -2779,7 +2779,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 5223,
+    "idx": 5236,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial4",
     "name": "Warding Rune of Desperation"
    },
@@ -2804,7 +2804,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 5225,
+    "idx": 5238,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial9",
     "name": "Warding Rune of Courage"
    },
@@ -2829,7 +2829,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 5229,
+    "idx": 5242,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial15",
     "name": "Warding Rune of Nourishment"
    },
@@ -2881,7 +2881,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5394,
+    "idx": 5407,
     "id": "Metadata/Items/Gems/SkillGemAnimusExchange",
     "name": "Animus Exchange"
    },
@@ -2908,7 +2908,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5375,
+    "idx": 5388,
     "id": "Metadata/Items/Gems/SkillGemLeylines",
     "name": "Leylines"
    },
@@ -2935,7 +2935,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5627,
+    "idx": 5659,
     "id": "Metadata/Items/Gems/SkillGemRunicReprieve",
     "name": "Runic Reprieve"
    },
@@ -2962,7 +2962,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5389,
+    "idx": 5402,
     "id": "Metadata/Items/Gems/SkillGemTriskelionCascade",
     "name": "Triskelion Cascade"
    },
@@ -2989,7 +2989,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5392,
+    "idx": 5405,
     "id": "Metadata/Items/Gems/SkillGemSkyfall",
     "name": "Skyfall"
    },
@@ -3016,7 +3016,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5630,
+    "idx": 5662,
     "id": "Metadata/Items/Gems/SupportGemHealingRunes",
     "name": "Healing Runes"
    },
@@ -3446,7 +3446,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5226,
+    "idx": 5239,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial10",
     "name": "Warding Rune of Stability"
    },
@@ -3473,7 +3473,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5227,
+    "idx": 5240,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial13",
     "name": "Warding Rune of Glancing"
    },
@@ -3500,7 +3500,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5228,
+    "idx": 5241,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial14",
     "name": "Warding Rune of Heart"
    },
@@ -3527,7 +3527,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5230,
+    "idx": 5243,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial16",
     "name": "Warding Rune of Annihilation"
    },
@@ -3554,7 +3554,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5234,
+    "idx": 5247,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial21",
     "name": "Warding Rune of Salvaging"
    },
@@ -3581,7 +3581,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5224,
+    "idx": 5237,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial8",
     "name": "Warding Rune of Symbiosis"
    },
@@ -3662,7 +3662,7 @@
     "Cyclonic"
    ],
    "reward": {
-    "idx": 5194,
+    "idx": 5207,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy6",
     "name": "Cyclonic Alloy"
    },
@@ -3716,7 +3716,7 @@
     "Fire"
    ],
    "reward": {
-    "idx": 5193,
+    "idx": 5206,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy5",
     "name": "Swift Alloy"
    },
@@ -3766,7 +3766,7 @@
     "Adaptive"
    ],
    "reward": {
-    "idx": 5254,
+    "idx": 5267,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients14",
     "name": "Rune of Vitality"
    },
@@ -3793,7 +3793,7 @@
     "Gasp"
    ],
    "reward": {
-    "idx": 5255,
+    "idx": 5268,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients15",
     "name": "Rune of the Hunt"
    },
@@ -3820,7 +3820,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 5256,
+    "idx": 5269,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients16",
     "name": "Rune of Liberation"
    },
@@ -3847,7 +3847,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 5257,
+    "idx": 5270,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients17",
     "name": "Rune of Culmination"
    },
@@ -3874,7 +3874,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 5258,
+    "idx": 5271,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients18",
     "name": "Rune of Renown"
    },
@@ -3901,7 +3901,7 @@
     "Moon"
    ],
    "reward": {
-    "idx": 5259,
+    "idx": 5272,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients19",
     "name": "Rune of Accumulation"
    },
@@ -3928,7 +3928,7 @@
     "Protective"
    ],
    "reward": {
-    "idx": 5260,
+    "idx": 5273,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients20",
     "name": "Rune of Foundations"
    },
@@ -3955,7 +3955,7 @@
     "Protective"
    ],
    "reward": {
-    "idx": 5261,
+    "idx": 5274,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients21",
     "name": "Rune of the Prism"
    },
@@ -3982,7 +3982,7 @@
     "Protective"
    ],
    "reward": {
-    "idx": 5262,
+    "idx": 5275,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients22",
     "name": "Rune of the Blossom"
    },
@@ -4009,7 +4009,7 @@
     "Vision"
    ],
    "reward": {
-    "idx": 5263,
+    "idx": 5276,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients23",
     "name": "Rune of Consistency"
    },
@@ -4036,7 +4036,7 @@
     "Vision"
    ],
    "reward": {
-    "idx": 5264,
+    "idx": 5277,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients24",
     "name": "Rune of Reach"
    },
@@ -4063,7 +4063,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5241,
+    "idx": 5254,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients1",
     "name": "Ancient Rune of Splinters"
    },
@@ -4090,7 +4090,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5250,
+    "idx": 5263,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients10",
     "name": "Ancient Rune of the Horde"
    },
@@ -4117,7 +4117,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5251,
+    "idx": 5264,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients11",
     "name": "Ancient Rune of Animosity"
    },
@@ -4144,7 +4144,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5252,
+    "idx": 5265,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients12",
     "name": "Ancient Rune of Detonation"
    },
@@ -4171,7 +4171,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5253,
+    "idx": 5266,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients13",
     "name": "Ancient Rune of Retaliation"
    },
@@ -4198,7 +4198,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5242,
+    "idx": 5255,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients2",
     "name": "Ancient Rune of Dueling"
    },
@@ -4225,7 +4225,7 @@
     "Earth"
    ],
    "reward": {
-    "idx": 5267,
+    "idx": 5280,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients27",
     "name": "Ancient Rune of Extraction"
    },
@@ -4252,7 +4252,7 @@
     "Rage"
    ],
    "reward": {
-    "idx": 5268,
+    "idx": 5281,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients28",
     "name": "Ancient Rune of Blades"
    },
@@ -4279,7 +4279,7 @@
     "Arcane"
    ],
    "reward": {
-    "idx": 5269,
+    "idx": 5282,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients29",
     "name": "Ancient Rune of Mechanism"
    },
@@ -4306,7 +4306,7 @@
     "Tempest"
    ],
    "reward": {
-    "idx": 5265,
+    "idx": 5278,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients25",
     "name": "Rune of Vital Flame"
    },
@@ -4333,7 +4333,7 @@
     "Tempest"
    ],
    "reward": {
-    "idx": 5266,
+    "idx": 5279,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients26",
     "name": "Rune of Confrontation"
    },
@@ -4360,7 +4360,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5243,
+    "idx": 5256,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients3",
     "name": "Ancient Rune of the Titan"
    },
@@ -4387,7 +4387,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5244,
+    "idx": 5257,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients4",
     "name": "Ancient Rune of Shattering"
    },
@@ -4414,7 +4414,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5245,
+    "idx": 5258,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients5",
     "name": "Ancient Rune of Prowess"
    },
@@ -4441,7 +4441,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5246,
+    "idx": 5259,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients6",
     "name": "Ancient Rune of Control"
    },
@@ -4468,7 +4468,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5247,
+    "idx": 5260,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients7",
     "name": "Ancient Rune of Discovery"
    },
@@ -4495,7 +4495,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5248,
+    "idx": 5261,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients8",
     "name": "Ancient Rune of Decay"
    },
@@ -4522,7 +4522,7 @@
     "Opulent"
    ],
    "reward": {
-    "idx": 5249,
+    "idx": 5262,
     "id": "Metadata/Items/SoulCores/RuneOfTheAncients9",
     "name": "Ancient Rune of Witchcraft"
    },
@@ -4728,7 +4728,7 @@
     "Tidal"
    ],
    "reward": {
-    "idx": 5051,
+    "idx": 5064,
     "id": "Metadata/Items/Gems/ReservationGemUncut19",
     "name": "Uncut Spirit Gem (Level 19)"
    },
@@ -4757,7 +4757,7 @@
     "Prismatic"
    ],
    "reward": {
-    "idx": 5029,
+    "idx": 5042,
     "id": "Metadata/Items/Gems/SkillGemUncut19",
     "name": "Uncut Skill Gem (Level 19)"
    },
@@ -4811,7 +4811,7 @@
     "Vision"
    ],
    "reward": {
-    "idx": 5231,
+    "idx": 5244,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial18",
     "name": "Warding Rune of Armature"
    },
@@ -4840,7 +4840,7 @@
     "Fire"
    ],
    "reward": {
-    "idx": 5232,
+    "idx": 5245,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial19",
     "name": "Warding Rune of Obsession"
    },
@@ -4869,7 +4869,7 @@
     "Bloodletting"
    ],
    "reward": {
-    "idx": 5233,
+    "idx": 5246,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial20",
     "name": "Warding Rune of Equinox"
    },
@@ -4898,7 +4898,7 @@
     "Prismatic"
    ],
    "reward": {
-    "idx": 5235,
+    "idx": 5248,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial23",
     "name": "Warding Rune of Bodyguards"
    },
@@ -4927,7 +4927,7 @@
     "Arcane"
    ],
    "reward": {
-    "idx": 5236,
+    "idx": 5249,
     "id": "Metadata/Items/SoulCores/RuneWardSpecial24",
     "name": "Warding Rune of Hollowing"
    },
@@ -5014,7 +5014,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 5393,
+    "idx": 5406,
     "id": "Metadata/Items/Gems/SkillGemDetonateLiving",
     "name": "Detonate Living"
    },
@@ -5043,7 +5043,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 5396,
+    "idx": 5409,
     "id": "Metadata/Items/Gems/SkillGemEternalMarch",
     "name": "Eternal March"
    },
@@ -5072,7 +5072,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 5403,
+    "idx": 5416,
     "id": "Metadata/Items/Gems/SkillGemFragmentsOfThePast",
     "name": "Fragments Of The Past"
    },
@@ -5101,7 +5101,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 5379,
+    "idx": 5392,
     "id": "Metadata/Items/Gems/SkillGemFrostflameNova",
     "name": "Frostflame Nova"
    },
@@ -5130,7 +5130,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 5388,
+    "idx": 5401,
     "id": "Metadata/Items/Gems/SkillGemRepulsion",
     "name": "Repulsion"
    },
@@ -5159,7 +5159,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 5405,
+    "idx": 5418,
     "id": "Metadata/Items/Gems/SkillGemConductiveRunes",
     "name": "Conductive Runes"
    },
@@ -5188,7 +5188,7 @@
     "Soul"
    ],
    "reward": {
-    "idx": 5395,
+    "idx": 5408,
     "id": "Metadata/Items/Gems/SkillGemBitterDead",
     "name": "Bitter Dead"
    },
@@ -5217,7 +5217,7 @@
     "Soul"
    ],
    "reward": {
-    "idx": 5397,
+    "idx": 5410,
     "id": "Metadata/Items/Gems/SkillGemGrimPillars",
     "name": "Grim Pillars"
    },
@@ -5246,7 +5246,7 @@
     "Soul"
    ],
    "reward": {
-    "idx": 5399,
+    "idx": 5412,
     "id": "Metadata/Items/Gems/SkillGemRemnantsOfKalguur",
     "name": "Remnants of Kalguur"
    },
@@ -5275,7 +5275,7 @@
     "Soul"
    ],
    "reward": {
-    "idx": 5386,
+    "idx": 5399,
     "id": "Metadata/Items/Gems/SkillGemPoweredByVerisium",
     "name": "Powered by Verisium"
    },
@@ -5304,7 +5304,7 @@
     "Soul"
    ],
    "reward": {
-    "idx": 5398,
+    "idx": 5411,
     "id": "Metadata/Items/Gems/SkillGemVerisiumManifestation",
     "name": "Verisium Manifestations"
    },
@@ -5416,7 +5416,7 @@
     "Bond"
    ],
    "reward": {
-    "idx": 5195,
+    "idx": 5208,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy7",
     "name": "Prismatic Alloy"
    },
@@ -5445,7 +5445,7 @@
     "Rebirth"
    ],
    "reward": {
-    "idx": 715,
+    "idx": 717,
     "id": "Metadata/Items/SoulCores/RuneUpgrade",
     "name": "Masterwork Rune"
    },
@@ -5474,7 +5474,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 5196,
+    "idx": 5209,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy8",
     "name": "Mystic Alloy"
    },
@@ -5532,7 +5532,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 699,
+    "idx": 701,
     "id": "Metadata/Items/SoulCores/RuneSpecial10",
     "name": "Craiceann's Rune of Warding"
    },
@@ -5561,7 +5561,7 @@
     "Toxic"
    ],
    "reward": {
-    "idx": 701,
+    "idx": 703,
     "id": "Metadata/Items/SoulCores/RuneSpecial12",
     "name": "Saqawal's Rune of Erosion"
    },
@@ -5590,7 +5590,7 @@
     "Rage"
    ],
    "reward": {
-    "idx": 702,
+    "idx": 704,
     "id": "Metadata/Items/SoulCores/RuneSpecial13",
     "name": "Farrul's Rune of the Hunt"
    },
@@ -5619,7 +5619,7 @@
     "Rage"
    ],
    "reward": {
-    "idx": 703,
+    "idx": 705,
     "id": "Metadata/Items/SoulCores/RuneSpecial14",
     "name": "Craiceann's Rune of Recovery"
    },
@@ -5648,7 +5648,7 @@
     "Protective"
    ],
    "reward": {
-    "idx": 706,
+    "idx": 708,
     "id": "Metadata/Items/SoulCores/RuneSpecial17",
     "name": "Fenumus' Rune of Spinning"
    },
@@ -5677,7 +5677,7 @@
     "Arcane"
    ],
    "reward": {
-    "idx": 709,
+    "idx": 711,
     "id": "Metadata/Items/SoulCores/RuneSpecial20",
     "name": "Fenumus' Rune of Draining"
    },
@@ -5706,7 +5706,7 @@
     "Death"
    ],
    "reward": {
-    "idx": 710,
+    "idx": 712,
     "id": "Metadata/Items/SoulCores/RuneSpecial21",
     "name": "Thane Myrk's Rune of Summer"
    },
@@ -5735,7 +5735,7 @@
     "Tempest"
    ],
    "reward": {
-    "idx": 711,
+    "idx": 713,
     "id": "Metadata/Items/SoulCores/RuneSpecial22",
     "name": "Lady Hestra's Rune of Winter"
    },
@@ -5764,7 +5764,7 @@
     "Electrocuting"
    ],
    "reward": {
-    "idx": 712,
+    "idx": 714,
     "id": "Metadata/Items/SoulCores/RuneSpecial23",
     "name": "Thane Leld's Rune of Spring"
    },
@@ -5793,7 +5793,7 @@
     "Toxic"
    ],
    "reward": {
-    "idx": 713,
+    "idx": 715,
     "id": "Metadata/Items/SoulCores/RuneSpecial24",
     "name": "The Greatwolf's Rune of Claws"
    },
@@ -5822,7 +5822,7 @@
     "Momentum"
    ],
    "reward": {
-    "idx": 714,
+    "idx": 716,
     "id": "Metadata/Items/SoulCores/RuneSpecial25",
     "name": "The Greatwolf's Rune of Willpower"
    },
@@ -5851,7 +5851,7 @@
     "Gasp"
    ],
    "reward": {
-    "idx": 695,
+    "idx": 697,
     "id": "Metadata/Items/SoulCores/RuneSpecial6",
     "name": "Saqawal's Rune of the Sky"
    },
@@ -5880,7 +5880,7 @@
     "Vision"
    ],
    "reward": {
-    "idx": 696,
+    "idx": 698,
     "id": "Metadata/Items/SoulCores/RuneSpecial7",
     "name": "Fenumus' Rune of Agony"
    },
@@ -5909,7 +5909,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 697,
+    "idx": 699,
     "id": "Metadata/Items/SoulCores/RuneSpecial8",
     "name": "Farrul's Rune of Grace"
    },
@@ -5996,7 +5996,7 @@
     "Prismatic"
    ],
    "reward": {
-    "idx": 705,
+    "idx": 707,
     "id": "Metadata/Items/SoulCores/RuneSpecial16",
     "name": "Thane Grannell's Rune of Mastery"
    },
@@ -6025,7 +6025,7 @@
     "Moon"
    ],
    "reward": {
-    "idx": 700,
+    "idx": 702,
     "id": "Metadata/Items/SoulCores/RuneSpecial11",
     "name": "Saqawal's Rune of Memory"
    },
@@ -6054,7 +6054,7 @@
     "Gasp"
    ],
    "reward": {
-    "idx": 704,
+    "idx": 706,
     "id": "Metadata/Items/SoulCores/RuneSpecial15",
     "name": "Courtesan Mannan's Rune of Cruelty"
    },
@@ -6083,7 +6083,7 @@
     "Gasp"
    ],
    "reward": {
-    "idx": 708,
+    "idx": 710,
     "id": "Metadata/Items/SoulCores/RuneSpecial19",
     "name": "Thane Girt's Rune of Wildness"
    },
@@ -6143,7 +6143,7 @@
     "Oath"
    ],
    "reward": {
-    "idx": 5394,
+    "idx": 5407,
     "id": "Metadata/Items/Gems/SkillGemAnimusExchange",
     "name": "Animus Exchange"
    },
@@ -6174,7 +6174,7 @@
     "Life"
    ],
    "reward": {
-    "idx": 5375,
+    "idx": 5388,
     "id": "Metadata/Items/Gems/SkillGemLeylines",
     "name": "Leylines"
    },
@@ -6205,7 +6205,7 @@
     "Soul"
    ],
    "reward": {
-    "idx": 5627,
+    "idx": 5659,
     "id": "Metadata/Items/Gems/SkillGemRunicReprieve",
     "name": "Runic Reprieve"
    },
@@ -6236,7 +6236,7 @@
     "Bond"
    ],
    "reward": {
-    "idx": 5389,
+    "idx": 5402,
     "id": "Metadata/Items/Gems/SkillGemTriskelionCascade",
     "name": "Triskelion Cascade"
    },
@@ -6267,7 +6267,7 @@
     "Oath"
    ],
    "reward": {
-    "idx": 5392,
+    "idx": 5405,
     "id": "Metadata/Items/Gems/SkillGemSkyfall",
     "name": "Skyfall"
    },
@@ -6391,7 +6391,7 @@
     "Wisdom"
    ],
    "reward": {
-    "idx": 1472,
+    "idx": 1475,
     "id": "Metadata/Items/Expedition/Expedition2LogbookMedved",
     "name": "Medved's Saga"
    },
@@ -6422,7 +6422,7 @@
     "Time"
    ],
    "reward": {
-    "idx": 1474,
+    "idx": 1477,
     "id": "Metadata/Items/Expedition/Expedition2LogbookUhtred",
     "name": "Uhtred's Saga"
    },
@@ -6453,7 +6453,7 @@
     "Toxic"
    ],
    "reward": {
-    "idx": 1473,
+    "idx": 1476,
     "id": "Metadata/Items/Expedition/Expedition2LogbookVorana",
     "name": "Vorana's Saga"
    },
@@ -6484,7 +6484,7 @@
     "Power"
    ],
    "reward": {
-    "idx": 1475,
+    "idx": 1478,
     "id": "Metadata/Items/Expedition/Expedition2LogbookOlroth",
     "name": "Olroth's Saga"
    },
@@ -6515,7 +6515,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5408,
+    "idx": 5421,
     "id": "Metadata/Items/Gems/SkillGemAnimusSplinters",
     "name": "Animus Splinters"
    },
@@ -6546,7 +6546,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5632,
+    "idx": 5664,
     "id": "Metadata/Items/Gems/SkillGemExplosiveTransmutation",
     "name": "Explosive Transmutation"
    },
@@ -6577,7 +6577,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5381,
+    "idx": 5394,
     "id": "Metadata/Items/Gems/SkillGemHollowShell",
     "name": "Hollow Shell"
    },
@@ -6608,7 +6608,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5629,
+    "idx": 5661,
     "id": "Metadata/Items/Gems/SkillGemVoltaicBarrier",
     "name": "Voltaic Barrier"
    },
@@ -6639,7 +6639,7 @@
     "Ward"
    ],
    "reward": {
-    "idx": 5402,
+    "idx": 5415,
     "id": "Metadata/Items/Gems/SkillGemWardboundMinions",
     "name": "Wardbound Minions"
    },
@@ -6670,7 +6670,7 @@
     "Rage"
    ],
    "reward": {
-    "idx": 5633,
+    "idx": 5665,
     "id": "Metadata/Items/Gems/SkillGemRainOfBlades",
     "name": "Rain of Blades"
    },
@@ -6701,7 +6701,7 @@
     "Moon"
    ],
    "reward": {
-    "idx": 5208,
+    "idx": 5221,
     "id": "Metadata/Items/Currency/CurrencyArcaneFluxCold",
     "name": "Chilling Flux"
    },
@@ -6732,7 +6732,7 @@
     "Rebirth"
    ],
    "reward": {
-    "idx": 5207,
+    "idx": 5220,
     "id": "Metadata/Items/Currency/CurrencyArcaneFluxFire",
     "name": "Blazing Flux"
    },
@@ -6763,7 +6763,7 @@
     "Tempest"
    ],
    "reward": {
-    "idx": 5209,
+    "idx": 5222,
     "id": "Metadata/Items/Currency/CurrencyArcaneFluxLightning",
     "name": "Crackling Flux"
    },
@@ -6794,7 +6794,7 @@
     "Oath"
    ],
    "reward": {
-    "idx": 707,
+    "idx": 709,
     "id": "Metadata/Items/SoulCores/RuneSpecial18",
     "name": "Countess Seske's Rune of Archery"
    },
@@ -6825,7 +6825,7 @@
     "Oath"
    ],
    "reward": {
-    "idx": 694,
+    "idx": 696,
     "id": "Metadata/Items/SoulCores/RuneSpecial5",
     "name": "Hedgewitch Assandra's Rune of Wisdom"
    },
@@ -6856,7 +6856,7 @@
     "Oath"
    ],
    "reward": {
-    "idx": 698,
+    "idx": 700,
     "id": "Metadata/Items/SoulCores/RuneSpecial9",
     "name": "Farrul's Rune of the Chase"
    },
@@ -6918,7 +6918,7 @@
     "Death"
    ],
    "reward": {
-    "idx": 5210,
+    "idx": 5223,
     "id": "Metadata/Items/Currency/CurrencyArcaneFluxChaos",
     "name": "Void Flux"
    },
@@ -6949,7 +6949,7 @@
     "Oath"
    ],
    "reward": {
-    "idx": 5052,
+    "idx": 5065,
     "id": "Metadata/Items/Gems/ReservationGemUncut20",
     "name": "Uncut Spirit Gem (Level 20)"
    },
@@ -6980,7 +6980,7 @@
     "Soul"
    ],
    "reward": {
-    "idx": 5030,
+    "idx": 5043,
     "id": "Metadata/Items/Gems/SkillGemUncut20",
     "name": "Uncut Skill Gem (Level 20)"
    },
@@ -7073,7 +7073,7 @@
     "Oath"
    ],
    "reward": {
-    "idx": 5197,
+    "idx": 5210,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy9",
     "name": "Sovereign Alloy"
    },
@@ -7135,7 +7135,7 @@
     "Vision"
    ],
    "reward": {
-    "idx": 196,
+    "idx": 198,
     "id": "Metadata/Items/Currency/CurrencyRemoveMod",
     "name": "Orb of Annulment"
    },
@@ -7201,7 +7201,7 @@
     "Time"
    ],
    "reward": {
-    "idx": 1471,
+    "idx": 1474,
     "id": "Metadata/Items/Expedition/Expedition2LogbookSpecial",
     "name": "Aldur's Saga"
    },
@@ -7237,7 +7237,7 @@
     "Power"
    ],
    "reward": {
-    "idx": 196,
+    "idx": 198,
     "id": "Metadata/Items/Currency/CurrencyRemoveMod",
     "name": "Orb of Annulment"
    },
@@ -7270,7 +7270,7 @@
     "Cyclonic"
    ],
    "reward": {
-    "idx": 5198,
+    "idx": 5211,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy10",
     "name": "Celestial Alloy"
    },
@@ -7303,7 +7303,7 @@
     "Death"
    ],
    "reward": {
-    "idx": 5199,
+    "idx": 5212,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy11",
     "name": "Transcendent Alloy"
    },
@@ -7336,7 +7336,7 @@
     "Bond"
    ],
    "reward": {
-    "idx": 5238,
+    "idx": 5251,
     "id": "Metadata/Items/SoulCores/RuneConvertCold",
     "name": "Breath of Aldur"
    },
@@ -7369,7 +7369,7 @@
     "Earth"
    ],
    "reward": {
-    "idx": 5237,
+    "idx": 5250,
     "id": "Metadata/Items/SoulCores/RuneConvertFire",
     "name": "Passion of Aldur"
    },
@@ -7402,7 +7402,7 @@
     "Celestial"
    ],
    "reward": {
-    "idx": 5239,
+    "idx": 5252,
     "id": "Metadata/Items/SoulCores/RuneConvertLightning",
     "name": "Ire of Aldur"
    },
@@ -7435,7 +7435,7 @@
     "Death"
    ],
    "reward": {
-    "idx": 5273,
+    "idx": 5286,
     "id": "Metadata/Items/SoulCores/RuneWarpingAdditionalCraftedMod",
     "name": "Astrid's Creativity"
    },
@@ -7468,7 +7468,7 @@
     "Gasp"
    ],
    "reward": {
-    "idx": 5240,
+    "idx": 5253,
     "id": "Metadata/Items/SoulCores/RuneConvertChaos",
     "name": "Betrayal of Aldur"
    },
@@ -7501,7 +7501,7 @@
     "Bloodletting"
    ],
    "reward": {
-    "idx": 5272,
+    "idx": 5285,
     "id": "Metadata/Items/SoulCores/RuneWarpingCreateJewelSocket",
     "name": "Cadigan's Epiphany"
    },
@@ -7536,7 +7536,7 @@
     "Wisdom"
    ],
    "reward": {
-    "idx": 5200,
+    "idx": 5213,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy12",
     "name": "The Runebinder's Alloy"
    },
@@ -7571,7 +7571,7 @@
     "Wisdom"
    ],
    "reward": {
-    "idx": 5201,
+    "idx": 5214,
     "id": "Metadata/Items/Currency/CurrencyVerisiumAlloy13",
     "name": "The Runefather's Alloy"
    },
@@ -7606,7 +7606,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5276,
+    "idx": 5289,
     "id": "Metadata/Items/SoulCores/RuneWarpingBerserkerInfluence",
     "name": "Vorana's Carnage"
    },
@@ -7641,7 +7641,7 @@
     "Celestial"
    ],
    "reward": {
-    "idx": 5279,
+    "idx": 5292,
     "id": "Metadata/Items/SoulCores/RuneWarpingDecayInfluence",
     "name": "Katla's Gloom"
    },
@@ -7676,7 +7676,7 @@
     "Rebirth"
    ],
    "reward": {
-    "idx": 5277,
+    "idx": 5290,
     "id": "Metadata/Items/SoulCores/RuneWarpingDestructionInfluence",
     "name": "Thrud's Might"
    },
@@ -7711,7 +7711,7 @@
     "Moon"
    ],
    "reward": {
-    "idx": 5275,
+    "idx": 5288,
     "id": "Metadata/Items/SoulCores/RuneWarpingMarksmanInfluence",
     "name": "Kolr's Hunt"
    },
@@ -7746,7 +7746,7 @@
     "Adaptive"
    ],
    "reward": {
-    "idx": 5278,
+    "idx": 5291,
     "id": "Metadata/Items/SoulCores/RuneWarpingSoulInfluence",
     "name": "Medved's Tending"
    },
@@ -7781,7 +7781,7 @@
     "Cold"
    ],
    "reward": {
-    "idx": 5274,
+    "idx": 5287,
     "id": "Metadata/Items/SoulCores/RuneWarpingTimeInfluence",
     "name": "Uhtred's Sidereus"
    },
@@ -7816,7 +7816,7 @@
     "Tidal"
    ],
    "reward": {
-    "idx": 5271,
+    "idx": 5284,
     "id": "Metadata/Items/SoulCores/RuneWarpingAdditionalSuffix",
     "name": "Serle's Triumph"
    },
@@ -8028,7 +8028,7 @@
     "Power"
    ],
    "reward": {
-    "idx": 196,
+    "idx": 198,
     "id": "Metadata/Items/Currency/CurrencyRemoveMod",
     "name": "Orb of Annulment"
    },
@@ -8252,7 +8252,7 @@
     "Bond"
    ],
    "reward": {
-    "idx": 5354,
+    "idx": 5367,
     "id": "Metadata/Items/QuestItems/Gallows/Endgame/LogbookQuestRune1",
     "name": "Olroth's Boon"
    },
@@ -8291,7 +8291,7 @@
     "Bond"
    ],
    "reward": {
-    "idx": 5355,
+    "idx": 5368,
     "id": "Metadata/Items/QuestItems/Gallows/Endgame/LogbookQuestRune2",
     "name": "Vorana's Boon"
    },
@@ -8330,7 +8330,7 @@
     "Bond"
    ],
    "reward": {
-    "idx": 5356,
+    "idx": 5369,
     "id": "Metadata/Items/QuestItems/Gallows/Endgame/LogbookQuestRune3",
     "name": "Uhtred's Boon"
    },
@@ -8369,7 +8369,7 @@
     "Bond"
    ],
    "reward": {
-    "idx": 5357,
+    "idx": 5370,
     "id": "Metadata/Items/QuestItems/Gallows/Endgame/LogbookQuestRune4",
     "name": "Medved's Boon"
    },
@@ -8408,7 +8408,7 @@
     "Bond"
    ],
    "reward": {
-    "idx": 5280,
+    "idx": 5293,
     "id": "Metadata/Items/SoulCores/RuneWarpingOlrothsLegacy",
     "name": "Aldur's Legacy"
    },
@@ -8443,7 +8443,7 @@
     "Lightning"
    ],
    "reward": {
-    "idx": 5270,
+    "idx": 5283,
     "id": "Metadata/Items/Currency/CurrencyUpgradeInherentTo20",
     "name": "Perfect Flux"
    },
@@ -8468,7 +8468,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5057,
+    "idx": 5070,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel5",
     "name": "Thaumaturgic Flux (Level 5)"
    },
@@ -8493,7 +8493,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5058,
+    "idx": 5071,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel6",
     "name": "Thaumaturgic Flux (Level 6)"
    },
@@ -8518,7 +8518,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5059,
+    "idx": 5072,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel7",
     "name": "Thaumaturgic Flux (Level 7)"
    },
@@ -8543,7 +8543,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5060,
+    "idx": 5073,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel8",
     "name": "Thaumaturgic Flux (Level 8)"
    },
@@ -8568,7 +8568,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5061,
+    "idx": 5074,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel9",
     "name": "Thaumaturgic Flux (Level 9)"
    },
@@ -8593,7 +8593,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5062,
+    "idx": 5075,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel10",
     "name": "Thaumaturgic Flux (Level 10)"
    },
@@ -8618,7 +8618,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5063,
+    "idx": 5076,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel11",
     "name": "Thaumaturgic Flux (Level 11)"
    },
@@ -8643,7 +8643,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5064,
+    "idx": 5077,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel12",
     "name": "Thaumaturgic Flux (Level 12)"
    },
@@ -8668,7 +8668,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5065,
+    "idx": 5078,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel13",
     "name": "Thaumaturgic Flux (Level 13)"
    },
@@ -8693,7 +8693,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5066,
+    "idx": 5079,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel14",
     "name": "Thaumaturgic Flux (Level 14)"
    },
@@ -8718,7 +8718,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5067,
+    "idx": 5080,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel15",
     "name": "Thaumaturgic Flux (Level 15)"
    },
@@ -8743,7 +8743,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5068,
+    "idx": 5081,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel16",
     "name": "Thaumaturgic Flux (Level 16)"
    },
@@ -8768,7 +8768,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5069,
+    "idx": 5082,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel17",
     "name": "Thaumaturgic Flux (Level 17)"
    },
@@ -8793,7 +8793,7 @@
     "Stone"
    ],
    "reward": {
-    "idx": 5070,
+    "idx": 5083,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel18",
     "name": "Thaumaturgic Flux (Level 18)"
    },
@@ -8822,7 +8822,7 @@
     "Arcane"
    ],
    "reward": {
-    "idx": 5071,
+    "idx": 5084,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel19",
     "name": "Thaumaturgic Flux (Level 19)"
    },
@@ -8853,7 +8853,7 @@
     "Oath"
    ],
    "reward": {
-    "idx": 5072,
+    "idx": 5085,
     "id": "Metadata/Items/Currency/CurrencySetKalguuranSkillGemLevel20",
     "name": "Thaumaturgic Flux (Level 20)"
    },

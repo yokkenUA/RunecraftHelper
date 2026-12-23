@@ -1936,6 +1936,17 @@ namespace RunecraftHelper
         // after), while "light_colour" flips 0→1 merely on PLACING a charge — matching "any non-zero state" or a
         // fixed index would false-trigger on placement. Live-verified 0.5.4HF3: [activated,light_colour,3rd] =
         // [0,0,0] idle, [0,1,0] with a charge placed (not detonated), [1,2,1] after detonation.
+        // First state value of a StateMachine component (values vector at +0x160), for machines whose state
+        // names are not known -- e.g. the Expedition fuse segment, whose only value is 1 while it burns.
+        private long StateMachineFirstValue(IntPtr smComponentAddr)
+        {
+            if (smComponentAddr == IntPtr.Zero) return 0;
+            if (!this.TryReadStdVector(smComponentAddr + 0x160, out var first, out var last)) return 0;
+            if ((long)last - (long)first < 8) return 0;
+            var b = new byte[8];
+            return ReadProcessMemory(this.processHandle, first, b, 8, out _) ? BitConverter.ToInt64(b, 0) : 0;
+        }
+
         private long StateMachineNamedStateValue(IntPtr smComponentAddr, string stateName)
         {
             if (smComponentAddr == IntPtr.Zero) return 0;

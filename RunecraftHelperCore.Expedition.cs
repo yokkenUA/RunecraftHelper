@@ -58,7 +58,7 @@ namespace RunecraftHelper
         // Verified live: with two charges placed and the HUD showing 13, +0x68 still read 15 -- so it is
         // the max, which is what the planner budgets against; and the vector held exactly 2 entries,
         // (1113,666) and (1098,711), in the same grid space as the monoliths' GridPos.
-        private const int ExpCtrlPlacementStateOffset = 0x1E0;  // -> one-element container {begin,end,cap}
+        private const int ExpCtrlPlacementStateOffset = 0x260;  // 1.0.1: 0x1E0 -> 0x260 (controller grew 0x278 -> 0x2F8, +0x80 from 0x1A8); // -> one-element container {begin,end,cap}
         private const int ExpPlacementTotalOffset = 0x68;       // u8: max charges for the map
         private const int ExpPlacementPlacedVecOffset = 0x40;   // std::vector<{i32 x, i32 y}>
 
@@ -112,7 +112,7 @@ namespace RunecraftHelper
         private const int AreaMapModsVecOffset = 0x168;  // 1.0: 0x158 -> 0x168 (MapMods_ReadAreaMapMods).  // 2026-11-07 patch: 0x150 -> 0x158 (early region +8), verified live
 
         // row 13470 map_expedition_explosion_radius_+% (+1). Confirmed live: 35 on a +35% zone.
-        private const int StatMapExpeditionExplosiveRadiusPct = 13234; // 1.0 (was 13471): map_expedition_explosion_radius_+%
+        private const int StatMapExpeditionExplosiveRadiusPct = 13235; // 1.0 (was 13471): map_expedition_explosion_radius_+%
 
         // row 13685 map_expedition_maximum_placement_distance_+% (+1). This was 13685 -- the dumped row, WITHOUT
         // the +1 -- so the mod was never once applied on this build, while the radius beside it worked because
@@ -121,7 +121,7 @@ namespace RunecraftHelper
         // vector holds 13686 = 30 and no radius key at all, i.e. that zone's only Expedition mod is placement.
         // Beware 13686 at face value: the dump calls that row map_expedition_number_of_monster_markers_+%, which
         // is exactly the trap the +1 rule above exists to avoid.
-        private const int StatMapExpeditionPlacementRangePct = 13448; // 1.0 (was 13686): map_expedition_maximum_placement_distance_+%
+        private const int StatMapExpeditionPlacementRangePct = 13449; // 1.0 (was 13686): map_expedition_maximum_placement_distance_+%
 
         private const string ExpDetonatorPath = "Metadata/MiscellaneousObjects/Expedition/ExpeditionDetonator";
         private const string ExpExplosivePath = "Metadata/MiscellaneousObjects/Expedition/ExpeditionExplosive";
@@ -144,6 +144,13 @@ namespace RunecraftHelper
         private const string ExpHengePath = "Objects/HeathHenge";
         private const float ExpHengeEdgeMargin = 2f;   // grid inside the blast radius (see DrawExpeditionHengesWorld)
         private readonly List<(Vector2 Pos, StdTuple3D<float> World, float Size, bool Exploded)> expHenges = new();
+
+        // The burning fuse after the detonator is pressed. One ExpeditionExplosiveFuse (Beam + LimitedLifespan)
+        // per cable pole, ids ascending along the chain. Live 2026-12-22 (Reef, game paused mid-burn): StateMachine
+        // value[0] = 1 on the segments the fire is on, 0 ahead of it; segments it has passed are gone (lifespan).
+        // So the fire is the lit segment with the highest id. The game draws none of this on the map.
+        private const string ExpFusePath = "Metadata/MiscellaneousObjects/Expedition/ExpeditionExplosiveFuse";
+        private readonly List<(long Id, Vector2 Pos, float Z, bool Lit)> expFuses = new();
 
         // Sentinel runes + power budget per grid cell, read from its drone ("Moon;Toxic|169"). Area-scoped.
         private readonly Dictionary<(int, int), string> expSentinelInfo = new();
@@ -1090,6 +1097,7 @@ namespace RunecraftHelper
             this.expProps.Clear();
             this.expPropUnmatched.Clear();
             this.expHenges.Clear();
+            this.expFuses.Clear();
             foreach (var kv in area.AwakeEntities)
             {
                 var e = kv.Value;
@@ -1158,6 +1166,13 @@ namespace RunecraftHelper
                     }
 
                     others.Add((ExpKind.Detonator, pos, world, "detonator", 0));
+                    continue;
+                }
+
+                if (path.Equals(ExpFusePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    bool lit = e.TryGetComponent<StateMachine>(out var fSm) && this.StateMachineFirstValue(fSm.Address) != 0;
+                    this.expFuses.Add((e.Id, pos, world.Z, lit));
                     continue;
                 }
 
@@ -6112,6 +6127,78 @@ namespace RunecraftHelper
             fg.AddText(pat, col, pill);
         }
 
+        // On the large map while the chain burns: a small orange dot where the fire is now, and an orange ring on
+        // the charge it reaches next (the game shows neither on the map, so it is unclear where to run). No text
+        // (user request). Next charge = end of the chain leg (detonator → #1 → #2 …, placement order) the fire is on.
+        private void DrawExpeditionFuseLargeMap()
+        {
+            int front = -1;
+            for (int i = 0; i < this.expFuses.Count; i++)
+                if (this.expFuses[i].Lit && (front < 0 || this.expFuses[i].Id > this.expFuses[front].Id)) front = i;
+            if (front < 0) return;
+            var fire = this.expFuses[front].Pos;
+
+            int next = -1;
+            float bestD = float.MaxValue;
+            var from = this.expDetonatorPos;
+            for (int k = 0; k < this.expPlacedPts.Count; k++)
+            {
+                var to = this.expPlacedPts[k];
+                var seg = to - from;
+                float len2 = seg.LengthSquared();
+                float t = len2 > 0f ? Math.Clamp(Vector2.Dot(fire - from, seg) / len2, 0f, 1f) : 0f;
+                float d = Vector2.DistanceSquared(fire, from + (seg * t));
+                if (d < bestD) { bestD = d; next = k; }
+                from = to;
+            }
+
+            var gameUi = Core.States.InGameStateObject.GameUi;
+            var largeMap = gameUi.LargeMap;
+            if (largeMap == null || !largeMap.IsVisible || gameUi.WorldMapPanel.IsVisible) return;
+            if (!this.GetTrackingPosAndHeight(out var trackingPos, out var trackingHeight)) return;
+
+            var baseRes = UiElementBaseFuncs.BaseResolution;
+            double baseDiag = Math.Sqrt(((double)baseRes.X * baseRes.X) + ((double)baseRes.Y * baseRes.Y));
+            double diag = baseDiag * largeMap.Size.Y / baseRes.Y;
+            float scale = this.Settings.MapValueScaleMultiplier * largeMap.Zoom * 0.187812f;
+            if (diag <= 0 || scale <= 0) return;
+            float mapScale = 240f / scale;
+            float cos = (float)(diag * Math.Cos(MapCameraAngle) / mapScale);
+            float sin = (float)(diag * Math.Sin(MapCameraAngle) / mapScale);
+            var mc = largeMap.Center + largeMap.Shift + largeMap.DefaultShift;
+            mc.X += 0.6f + this.Settings.MapValueXOffset;
+            mc.Y += 0.3f + this.Settings.MapValueYOffset;
+            Vector2 Project(Vector2 g, float z)
+            {
+                var md = g - trackingPos;
+                float dz = (z - trackingHeight) / 10.86957f;
+                return mc + new Vector2((md.X - md.Y) * cos, (dz - (md.X + md.Y)) * sin);
+            }
+
+            const uint orange = 0xFF1A8CFFu;   // ABGR: (255,140,26)
+            var fg = ImGui.GetForegroundDrawList();
+            if (next >= 0)
+            {
+                var c = this.expPlacedPts[next];
+                // Height of the nearest fuse segment stands in for the charge's (the controller stores x/y only).
+                float cz = this.expFuses[front].Z;
+                float nd = float.MaxValue;
+                foreach (var f in this.expFuses)
+                {
+                    float d = Vector2.DistanceSquared(f.Pos, c);
+                    if (d < nd) { nd = d; cz = f.Z; }
+                }
+
+                var cp = Project(c, cz);
+                fg.AddCircle(cp, 11f, 0xC0000000u, 0, 5f);
+                fg.AddCircle(cp, 11f, orange, 0, 2.5f);
+            }
+
+            var fp = Project(fire, this.expFuses[front].Z);
+            fg.AddCircleFilled(fp, 6f, 0xE0000000u);
+            fg.AddCircleFilled(fp, 4.5f, orange);
+        }
+
         // In the 3D world, label "MISS" over every primary target whose planned charge is already down but which
         // no placed blast reaches (the game would have tinted it green). Only planned primaries of PLACED charges:
         // targets of charges still to come are not a miss yet.
@@ -6685,6 +6772,7 @@ namespace RunecraftHelper
 
             // Before the frozen-plan return: the Henge count is still worth seeing while the dig runs.
             this.DrawExpeditionHengesWorld();
+            if (this.expDetonatorActivated) this.DrawExpeditionFuseLargeMap();
 
             // Once the detonator is pressed the dig is underway and the plan is frozen — hide the planner;
             // there's nothing left to decide. (Sticky per area; resets on the next expedition.)
