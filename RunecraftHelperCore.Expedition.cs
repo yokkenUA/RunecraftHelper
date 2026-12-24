@@ -1001,6 +1001,12 @@ namespace RunecraftHelper
                 try { this.DrawExpeditionPlannerWindow(); }
                 catch (Exception ex) { this.ExpReportDrawError("planner", ex); }
             }
+            if (!covered)
+            {
+                try { this.DrawExpeditionMonolithTopLine(); }
+                catch (Exception ex) { this.ExpReportDrawError("monotop", ex); }
+            }
+
             if (this.Settings.ShowExpeditionGates && !covered) this.DrawExpeditionGatesLargeMap();
             if (this.Settings.ShowExpeditionProps && !covered) this.DrawExpeditionPropsLargeMap();
             if ((this.Settings.ShowExpeditionHeatmap || this.Settings.ShowExpeditionHeatmapMarkers) && !covered) this.DrawExpeditionHeatmapLargeMap();
@@ -6658,6 +6664,103 @@ namespace RunecraftHelper
             ImGui.PopStyleVar(2);
 
             if (summaryAt.HasValue) this.DrawExpeditionGrandSummary(summaryAt.Value);
+        }
+
+        // Normal maps: the two most expensive monoliths in one line, right above the thin 311x23 strip over the
+        // skill bar (GameUi→[103][10][12] live 2026-12-24; a sibling of the detonator HUD [103][10][k], whose
+        // index under [103][10] is not stable, so the strip is found by shape: visible, childless, ~13.5:1).
+        private int expTopStripIdx = -1;
+
+        private void DrawExpeditionMonolithTopLine()
+        {
+            if (this.ExpCurrentIsGrand()) return;   // Grand has its own summary next to the strategy picker
+
+            // Cached monoliths (they outlive the awake bubble), minus the ones the live read says are spent:
+            // the cache keeps the last known price on purpose, so a used monolith would otherwise linger.
+            var live = new Dictionary<long, MonoView>();
+            foreach (var v in this.monolithViews) live[v.EntityNum] = v;
+            double top1 = 0, top2 = 0, total = 0;
+            foreach (var kv in this.expTargetCache)
+            {
+                var t = kv.Value;
+                if (t.Kind != ExpKind.Monolith || t.Reward <= 0) continue;
+                if (live.TryGetValue(kv.Key, out var lv) && (lv.Best <= 0 || lv.IsForeign || lv.Activated == 5)) continue;
+                total += t.Reward;
+                if (t.Reward > top1) { top2 = top1; top1 = t.Reward; }
+                else if (t.Reward > top2) top2 = t.Reward;
+            }
+
+            if (top1 <= 0) return;
+
+            // The HUD container [103][10]: the detonator widget's grandparent when it is up, else the known path.
+            this.frameBaseCache.Clear();
+            IntPtr hud = IntPtr.Zero;
+            if (this.expHasDetonator && this.TryGetExpeditionWidget(out var detWidget) &&
+                this.TryReadBaseCached(detWidget, out var dEl) && this.TryReadBaseCached(dEl.ParentPtr, out var kEl))
+                hud = kEl.ParentPtr;
+            if (hud == IntPtr.Zero)
+            {
+                var wp = this.expWidgetPathCache ?? ExpWidgetPath;
+                hud = this.GetChildPath(Core.States.InGameStateObject.GameUi.Address, new[] { wp[0], wp[1] });
+            }
+
+            if (hud == IntPtr.Zero || !this.ExpUiVisibleChain(hud)) return;
+
+            bool IsStrip(IntPtr c, out UiElementBaseOffset el)
+            {
+                el = default;
+                if (c == IntPtr.Zero || this.ExpChildCount(c) != 0 || !this.TryReadBaseCached(c, out el)) return false;
+                if (!UiElementBaseFuncs.IsVisibleChecker(el.Flags)) return false;
+                var sz = el.UnscaledSize;
+                if (sz.Y <= 0f) return false;
+                float ratio = sz.X / sz.Y;
+                return ratio > 11f && ratio < 16f;
+            }
+
+            var strip = this.expTopStripIdx >= 0 ? this.GetChild(hud, this.expTopStripIdx) : IntPtr.Zero;
+            if (!IsStrip(strip, out var sEl))
+            {
+                strip = IntPtr.Zero;
+                int n = Math.Min(this.ExpChildCount(hud), 64);
+                for (int i = 0; i < n; i++)
+                {
+                    var c = this.GetChild(hud, i);
+                    if (IsStrip(c, out sEl)) { strip = c; this.expTopStripIdx = i; break; }
+                }
+
+                if (strip == IntPtr.Zero) return;
+            }
+
+            if (!this.TryScreenPosition(in sEl, out var sPos)) return;
+            var sSize = this.ScaledSize(in sEl);
+
+            ImGui.SetNextWindowPos(new Vector2(sPos.X + (sSize.X * 0.5f), sPos.Y - 2f), ImGuiCond.Always, new Vector2(0.5f, 1f));
+            ImGui.SetNextWindowBgAlpha(0.75f);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6f, 2f));
+            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4f, 2f));
+            const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoSavedSettings |
+                                           ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoFocusOnAppearing |
+                                           ImGuiWindowFlags.NoNav | ImGuiWindowFlags.AlwaysAutoResize |
+                                           ImGuiWindowFlags.NoInputs;
+            if (ImGui.Begin("##RunecraftExpMonoTop", flags))
+            {
+                var dim = new Vector4(0.65f, 0.65f, 0.65f, 1f);
+                var val = new Vector4(1f, 0.85f, 0.45f, 1f);
+                ImGui.TextColored(dim, this.L("exp.sum_monoliths", "Monoliths:"));
+                ImGui.SameLine();
+                ImGui.TextColored(val, $"{this.L("exp.sum_top", "top")} {this.FormatPriceCompact(top1)}");
+                if (top2 > 0)
+                {
+                    ImGui.SameLine();
+                    ImGui.TextColored(dim, $"· {this.L("exp.sum_top2", "top 2:")} {this.FormatPriceCompact(top2)}");
+                }
+
+                ImGui.SameLine();
+                ImGui.TextColored(val, $"· {this.L("exp.sum_total", "total")} {this.FormatPriceCompact(total)}");
+            }
+
+            ImGui.End();
+            ImGui.PopStyleVar(2);
         }
 
         // Grand only: a short brief of what this logbook map holds, next to the strategy picker, so the

@@ -347,8 +347,10 @@ namespace RunecraftHelper
             bool grandMap = this.ExpCurrentIsGrand();
             // On Grand, rune names on the map only while the plan routes by runes (Runes, or Auto resolving
             // to Runes); under any other strategy they are noise (user request 2026-12-22).
+            // On a normal expedition no rune names at all, neither in the pill nor in the glow row above it
+            // (user request 2026-12-24).
             bool mapRunes = grandMap && this.ExpActiveStrategy() == ExpStrategy.Runes;
-            if (grandMap && !mapRunes) showGlow = false;
+            if (!mapRunes) showGlow = false;
 
             foreach (var v in this.monolithViews)
             {
