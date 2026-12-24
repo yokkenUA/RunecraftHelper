@@ -1424,7 +1424,10 @@ namespace RunecraftHelper
                 if (haveFrom)
                 {
                     straight = Vector2.Distance(prev, c.Pos);
-                    if (canWalk)
+                    // P/C are shown only by the debug window (S/P/C grid labels are compiled out), so the two
+                    // uncached cross-map A* per charge run only when it is open -- otherwise this scan, which
+                    // fires every 500 ms inside DrawUI, stalled the whole overlay for ~0.7 s on a charged map.
+                    if (canWalk && this.Settings.ShowExpeditionDebug)
                     {
                         path = ExpPathLength(data, bpr, doors, prev, c.Pos);
                         cost = ExpPathCost(data, bpr, doors, prev, c.Pos);
