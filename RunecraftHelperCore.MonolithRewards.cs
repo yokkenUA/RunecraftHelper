@@ -206,6 +206,8 @@ namespace RunecraftHelper
         private bool monolithLoadTried;
 
         private List<MonoView> monolithViews = new();
+        private readonly HashSet<long> monolithCollectedIds = new();   // ids seen collected (activated >= 7)
+        private string monolithCollectedArea = string.Empty;
         private DateTime nextMonolithScanUtc = DateTime.MinValue;
 
         // ── recipe data (offline) ────────────────────────────────────────────
@@ -349,7 +351,8 @@ namespace RunecraftHelper
             // to Runes); under any other strategy they are noise (user request 2026-12-22).
             // On a normal expedition no rune names at all, neither in the pill nor in the glow row above it
             // (user request 2026-12-24).
-            bool mapRunes = grandMap && this.ExpActiveStrategy() == ExpStrategy.Runes;
+            // ExpShowRunesNormal turns them back on for normal expeditions (user request 2026-12-25).
+            bool mapRunes = grandMap ? this.ExpActiveStrategy() == ExpStrategy.Runes : this.Settings.ExpShowRunesNormal;
             if (!mapRunes) showGlow = false;
 
             foreach (var v in this.monolithViews)
@@ -833,6 +836,11 @@ namespace RunecraftHelper
             var area = Core.States.InGameStateObject.CurrentAreaInstance;
             if (area == null) return list;
             int areaLevel = area.CurrentAreaLevel;
+            if (area.AreaHash != this.monolithCollectedArea)   // entity ids restart per area
+            {
+                this.monolithCollectedArea = area.AreaHash;
+                this.monolithCollectedIds.Clear();
+            }
 
             Vector2 pg = default;
             bool havePlayer = false;
@@ -889,7 +897,13 @@ namespace RunecraftHelper
                         v.IsRerolled = s.Value != 0;
                 }
                 v.SmStates = smDump.ToString();
-                if (collected) continue;
+                if (collected)
+                {
+                    // Remembered for the monolith top line: a collected monolith leaves this list, and the
+                    // line must not take its cached price back (it is cleared per area there).
+                    this.monolithCollectedIds.Add(e.Id);
+                    continue;
+                }
 
                 if (e.TryGetComponent<Render>(out var r))
                 {

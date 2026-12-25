@@ -431,6 +431,19 @@ namespace RunecraftHelper
                     ImGui.Unindent();
                 }
 
+                ImGui.Spacing();
+                ImGui.Checkbox(this.L("exp.runes_normal", "Rune names on normal expeditions"), ref this.Settings.ExpShowRunesNormal);
+                ImGui.TextDisabled(this.L("exp.runes_normal_hint",
+                    "Shows the rune names over monoliths on the map on a normal expedition.\n" +
+                    "On Grand they are shown only under the Runes strategy."));
+
+                ImGui.SetNextItemWidth(220f);
+                ImGui.SliderFloat(this.L("exp.summary_scale", "Summary text size"), ref this.Settings.ExpSummaryScale, 1f, 2.5f, "%.1fx");
+                this.Settings.ExpSummaryScale = Math.Clamp(this.Settings.ExpSummaryScale, 1f, 2.5f);
+                ImGui.TextDisabled(this.L("exp.summary_scale_hint",
+                    "Size of the monolith line over the skill bar and of the Grand summary.\n" +
+                    "They grow upward, so the skills stay uncovered."));
+
                 ImGui.EndTabItem();
             }
 

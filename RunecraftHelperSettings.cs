@@ -217,6 +217,16 @@ namespace RunecraftHelper
         // expedition every monolith becomes a route anchor, whatever its recipe / rune is worth.
         public bool ExpGainingTraction = false;
 
+        // Rune names over monoliths on a NORMAL expedition (pill + glow row). Off by default: the chain there is
+        // short and the names crowd the map; some players still want them (user request 2026-12-25). On Grand
+        // the names follow the strategy instead (Runes only), whatever this says.
+        public bool ExpShowRunesNormal = false;
+
+        // Text scale of the two monolith/rune summaries (the normal-map top line over the skill bar and the
+        // Grand brief next to the strategy picker) for large monitors. Both grow UPWARD from a fixed bottom
+        // edge, so the skill bar under them is never covered.
+        public float ExpSummaryScale = 1f;
+
         // Which revision of the shipped tier-list defaults this config has been through. The seeding
         // pass only ADDS missing rows -- deliberately, so a value the player re-tuned is never clobbered
         // -- which also means a CORRECTED default would otherwise reach new installs only. Bumping this

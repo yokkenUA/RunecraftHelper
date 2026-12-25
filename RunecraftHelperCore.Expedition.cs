@@ -6659,7 +6659,9 @@ namespace RunecraftHelper
                     ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6f, (btnH - ImGui.GetTextLineHeight()) * 0.5f));
                     this.DrawExpStrategyCombo("##hudstrategy", true);
                     ImGui.PopStyleVar();
-                    summaryAt = new Vector2(ImGui.GetItemRectMax().X + 8f, ImGui.GetItemRectMin().Y);
+                    // Bottom-left corner: the summary grows upward from the picker's bottom edge, so a larger
+                    // text scale never pushes it down over the HUD and skills.
+                    summaryAt = new Vector2(ImGui.GetItemRectMax().X + 8f, ImGui.GetItemRectMax().Y);
                 }
             }
 
@@ -6670,44 +6672,59 @@ namespace RunecraftHelper
         }
 
         // Normal maps: the two most expensive monoliths in one line, right above the thin 311x23 strip over the
-        // skill bar (GameUi→[103][10][12] live 2026-12-24; a sibling of the detonator HUD [103][10][k], whose
-        // index under [103][10] is not stable, so the strip is found by shape: visible, childless, ~13.5:1).
-        private int expTopStripIdx = -1;
+        // skill bar (GameUi→[103][10][12] live 2026-12-24, [102][10][12] on 2026-12-25 -- no index is stable,
+        // so the strip is found by shape: visible, childless, ~13.5:1, bottom of the screen, right-most).
+        private int[] expTopStripPath;
+        private string expTopAreaHash = string.Empty;
+        private readonly Dictionary<long, double> expTopPrices = new();   // entity id → last known best price
+        private readonly HashSet<long> expTopSpent = new();               // running or collected this area
+        private DateTime expTopNextScanUtc;
 
         private void DrawExpeditionMonolithTopLine()
         {
             if (this.ExpCurrentIsGrand()) return;   // Grand has its own summary next to the strategy picker
 
-            // Cached monoliths (they outlive the awake bubble), minus the ones the live read says are spent:
-            // the cache keeps the last known price on purpose, so a used monolith would otherwise linger.
-            var live = new Dictionary<long, MonoView>();
-            foreach (var v in this.monolithViews) live[v.EntityNum] = v;
-            double top1 = 0, top2 = 0, total = 0;
-            foreach (var kv in this.expTargetCache)
+            // Own per-area ledger (player feedback 2026-12-25):
+            //  - the standalone monoliths outside the dig (IsForeign, collected by hand) count too -- they are
+            //    loot on this map like the rest, only the route ignores them;
+            //  - "spent" is sticky. A monolith reads activated==5 while its remnant runs and then drops out of
+            //    monolithViews once collected (activated>=7), so a live-only filter put its price BACK into
+            //    the total after completion. Once seen running or collected, it stays out for the area.
+            var areaHash = Core.States.InGameStateObject.CurrentAreaInstance?.AreaHash ?? string.Empty;
+            if (areaHash != this.expTopAreaHash)
             {
-                var t = kv.Value;
-                if (t.Kind != ExpKind.Monolith || t.Reward <= 0) continue;
-                if (live.TryGetValue(kv.Key, out var lv) && (lv.Best <= 0 || lv.IsForeign || lv.Activated == 5)) continue;
-                total += t.Reward;
-                if (t.Reward > top1) { top2 = top1; top1 = t.Reward; }
-                else if (t.Reward > top2) top2 = t.Reward;
+                this.expTopAreaHash = areaHash;
+                this.expTopPrices.Clear();
+                this.expTopSpent.Clear();
+            }
+
+            foreach (var kv in this.expTargetCache)
+                if (kv.Value.Kind == ExpKind.Monolith && kv.Value.Reward > 0 && !this.expTopPrices.ContainsKey(kv.Key))
+                    this.expTopPrices[kv.Key] = kv.Value.Reward;
+            foreach (var id in this.monolithCollectedIds) this.expTopSpent.Add(id);
+            foreach (var v in this.monolithViews)
+            {
+                if (v.Activated == 5) { this.expTopSpent.Add(v.EntityNum); continue; }
+                this.expTopPrices[v.EntityNum] = v.Best;   // live price wins (a committed recipe re-prices it)
+            }
+
+            double top1 = 0, top2 = 0, total = 0;
+            foreach (var kv in this.expTopPrices)
+            {
+                double p = kv.Value;
+                if (p <= 0 || this.expTopSpent.Contains(kv.Key)) continue;
+                total += p;
+                if (p > top1) { top2 = top1; top1 = p; }
+                else if (p > top2) top2 = p;
             }
 
             if (top1 <= 0) return;
 
-            // The HUD container [103][10]: the detonator widget's grandparent when it is up, else the known path.
+            // The strip sits at GameUi→[a][b][c], but none of the three indices is stable: the root index moved
+            // 103→102 between sessions (2026-12-25), and [b][c] differ per HUD half. So the path is found by
+            // shape and cached; a miss re-scans at most once a second. The left HUD half has a twin strip (over
+            // the flasks), hence "the right-most one".
             this.frameBaseCache.Clear();
-            IntPtr hud = IntPtr.Zero;
-            if (this.expHasDetonator && this.TryGetExpeditionWidget(out var detWidget) &&
-                this.TryReadBaseCached(detWidget, out var dEl) && this.TryReadBaseCached(dEl.ParentPtr, out var kEl))
-                hud = kEl.ParentPtr;
-            if (hud == IntPtr.Zero)
-            {
-                var wp = this.expWidgetPathCache ?? ExpWidgetPath;
-                hud = this.GetChildPath(Core.States.InGameStateObject.GameUi.Address, new[] { wp[0], wp[1] });
-            }
-
-            if (hud == IntPtr.Zero || !this.ExpUiVisibleChain(hud)) return;
 
             bool IsStrip(IntPtr c, out UiElementBaseOffset el)
             {
@@ -6720,33 +6737,60 @@ namespace RunecraftHelper
                 return ratio > 11f && ratio < 16f;
             }
 
-            var strip = this.expTopStripIdx >= 0 ? this.GetChild(hud, this.expTopStripIdx) : IntPtr.Zero;
-            if (!IsStrip(strip, out var sEl))
+            var root = Core.States.InGameStateObject.GameUi.Address;
+            var strip = this.expTopStripPath != null ? this.GetChildPath(root, this.expTopStripPath) : IntPtr.Zero;
+            if (!IsStrip(strip, out var sEl) || !this.ExpUiVisibleChain(strip))
             {
                 strip = IntPtr.Zero;
-                int n = Math.Min(this.ExpChildCount(hud), 64);
-                for (int i = 0; i < n; i++)
+                this.expTopStripPath = null;
+                var now = DateTime.UtcNow;
+                if (now < this.expTopNextScanUtc) return;
+                this.expTopNextScanUtc = now.AddSeconds(1);
+
+                float bestX = float.MinValue;
+                int[] bestPath = null;
+                int na = Math.Min(this.ExpChildCount(root), 256);
+                for (int a = 0; a < na; a++)
                 {
-                    var c = this.GetChild(hud, i);
-                    if (IsStrip(c, out sEl)) { strip = c; this.expTopStripIdx = i; break; }
+                    var ea = this.GetChild(root, a);
+                    if (ea == IntPtr.Zero || !this.TryReadBaseCached(ea, out var aEl) || !UiElementBaseFuncs.IsVisibleChecker(aEl.Flags)) continue;
+                    int nb = Math.Min(this.ExpChildCount(ea), 32);
+                    for (int b = 0; b < nb; b++)
+                    {
+                        var eb = this.GetChild(ea, b);
+                        if (eb == IntPtr.Zero || !this.TryReadBaseCached(eb, out var bEl) || !UiElementBaseFuncs.IsVisibleChecker(bEl.Flags)) continue;
+                        int nc = Math.Min(this.ExpChildCount(eb), 64);
+                        for (int c = 0; c < nc; c++)
+                        {
+                            var ec = this.GetChild(eb, c);
+                            if (!IsStrip(ec, out var cEl) || !this.TryScreenPosition(in cEl, out var cPos)) continue;
+                            if (cPos.Y < ImGui.GetIO().DisplaySize.Y * 0.6f) continue;   // the HUD strip is near the bottom edge
+                            if (cPos.X > bestX) { bestX = cPos.X; bestPath = new[] { a, b, c }; }
+                        }
+                    }
                 }
 
-                if (strip == IntPtr.Zero) return;
+                if (bestPath == null) return;
+                this.expTopStripPath = bestPath;
+                strip = this.GetChildPath(root, bestPath);
+                if (!IsStrip(strip, out sEl)) return;
             }
 
             if (!this.TryScreenPosition(in sEl, out var sPos)) return;
             var sSize = this.ScaledSize(in sEl);
 
             ImGui.SetNextWindowPos(new Vector2(sPos.X + (sSize.X * 0.5f), sPos.Y - 2f), ImGuiCond.Always, new Vector2(0.5f, 1f));
+            float scale = Math.Clamp(this.Settings.ExpSummaryScale, 1f, 2.5f);   // pivot (0.5,1): grows upward
             ImGui.SetNextWindowBgAlpha(0.75f);
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6f, 2f));
-            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4f, 2f));
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6f, 2f) * scale);
+            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4f, 2f) * scale);
             const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoSavedSettings |
                                            ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoFocusOnAppearing |
                                            ImGuiWindowFlags.NoNav | ImGuiWindowFlags.AlwaysAutoResize |
                                            ImGuiWindowFlags.NoInputs;
             if (ImGui.Begin("##RunecraftExpMonoTop", flags))
             {
+                ImGui.SetWindowFontScale(scale);
                 var dim = new Vector4(0.65f, 0.65f, 0.65f, 1f);
                 var val = new Vector4(1f, 0.85f, 0.45f, 1f);
                 ImGui.TextColored(dim, this.L("exp.sum_monoliths", "Monoliths:"));
@@ -6809,16 +6853,18 @@ namespace RunecraftHelper
             topRunes.Sort((a, b) => b.Pts != a.Pts ? b.Pts.CompareTo(a.Pts) : b.Sockets.CompareTo(a.Sockets));
             if (topRunes.Count > ExpSummaryTopRunes) topRunes.RemoveRange(ExpSummaryTopRunes, topRunes.Count - ExpSummaryTopRunes);
 
-            ImGui.SetNextWindowPos(at);
+            float scale = Math.Clamp(this.Settings.ExpSummaryScale, 1f, 2.5f);
+            ImGui.SetNextWindowPos(at, ImGuiCond.Always, new Vector2(0f, 1f));   // `at` = bottom-left: grows upward
             ImGui.SetNextWindowBgAlpha(0.75f);
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6f, 4f));
-            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4f, 2f));
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6f, 4f) * scale);
+            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4f, 2f) * scale);
             const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoSavedSettings |
                                            ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoFocusOnAppearing |
                                            ImGuiWindowFlags.NoNav | ImGuiWindowFlags.AlwaysAutoResize |
                                            ImGuiWindowFlags.NoInputs;
             if (ImGui.Begin("##RunecraftExpGrandSummary", flags))
             {
+                ImGui.SetWindowFontScale(scale);
                 var dim = new Vector4(0.65f, 0.65f, 0.65f, 1f);
                 var val = new Vector4(1f, 0.85f, 0.45f, 1f);
 
