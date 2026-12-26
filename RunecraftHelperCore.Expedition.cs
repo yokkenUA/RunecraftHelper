@@ -129,8 +129,10 @@ namespace RunecraftHelper
         private const string ExpRelicPath = "Metadata/MiscellaneousObjects/Expedition/ExpeditionRelic";
         private const string ExpMonolithPath = "Expedition2Encounter";
 
-        // Two cached monoliths closer than this (grid) are the same one seen under two entity ids.
-        private const float ExpMonolithSameSpot = 8f;
+        // Two cached monoliths closer than this (grid) are the same one seen under two entity ids. A comeback
+        // under a new id lands on the same cell (static object), so the bar is tight: on a normal expedition two
+        // real monoliths can stand shoulder to shoulder (was 8, lowered 2026-12-26).
+        private const float ExpMonolithSameSpot = 2f;
         // Kalguur "Sentinel" drone object (current LeagueExpeditionNew mechanic): a buff that multiplies the
         // Expedition Logbook drop chance from tall "double-flag" (logbook-tier) markers. See obsidian poe2/Expedition.
         private const string ExpSentinelPath = "Sentinel/SentinelRandomEncounterObject";
@@ -6675,49 +6677,50 @@ namespace RunecraftHelper
         // skill bar (GameUi→[103][10][12] live 2026-12-24, [102][10][12] on 2026-12-25 -- no index is stable,
         // so the strip is found by shape: visible, childless, ~13.5:1, bottom of the screen, right-most).
         private int[] expTopStripPath;
-        private string expTopAreaHash = string.Empty;
-        private readonly Dictionary<long, double> expTopPrices = new();   // entity id → last known best price
-        private readonly HashSet<long> expTopSpent = new();               // running or collected this area
         private DateTime expTopNextScanUtc;
 
-        private void DrawExpeditionMonolithTopLine()
+        // Monolith price summary for BOTH summaries (normal top line, Grand brief): exactly the monoliths the
+        // map labels show -- the live list (monolithViews), nothing remembered. It already spans the whole
+        // expedition (static objects; live 2026-12-26 the map priced monoliths far outside the bubble), already
+        // drops collected ones (activated >= 7) and includes the standalone monoliths outside the dig. The
+        // planner cache + per-area ledger used in 1.0.9 is gone: keyed by id it duplicated a monolith that came
+        // back under a new id ("top 344 · top 2: 344", total in the thousands -- player report 2026-12-26) and
+        // put collected monoliths back into the total. Running remnants (activated == 5) are skipped like on
+        // the map; the 2-grid spot check guards against one monolith listed twice in a scan. `livePos`, when
+        // given, receives the position of every monolith still on the map (priced or not).
+        private void ExpLiveMonolithTotals(out double top1, out double top2, out double total, out int count,
+                                           List<Vector2>? livePos)
         {
-            if (this.ExpCurrentIsGrand()) return;   // Grand has its own summary next to the strategy picker
-
-            // Own per-area ledger (player feedback 2026-12-25):
-            //  - the standalone monoliths outside the dig (IsForeign, collected by hand) count too -- they are
-            //    loot on this map like the rest, only the route ignores them;
-            //  - "spent" is sticky. A monolith reads activated==5 while its remnant runs and then drops out of
-            //    monolithViews once collected (activated>=7), so a live-only filter put its price BACK into
-            //    the total after completion. Once seen running or collected, it stays out for the area.
-            var areaHash = Core.States.InGameStateObject.CurrentAreaInstance?.AreaHash ?? string.Empty;
-            if (areaHash != this.expTopAreaHash)
-            {
-                this.expTopAreaHash = areaHash;
-                this.expTopPrices.Clear();
-                this.expTopSpent.Clear();
-            }
-
-            foreach (var kv in this.expTargetCache)
-                if (kv.Value.Kind == ExpKind.Monolith && kv.Value.Reward > 0 && !this.expTopPrices.ContainsKey(kv.Key))
-                    this.expTopPrices[kv.Key] = kv.Value.Reward;
-            foreach (var id in this.monolithCollectedIds) this.expTopSpent.Add(id);
+            top1 = 0; top2 = 0; total = 0; count = 0;
+            var seen = new List<Vector2>();
             foreach (var v in this.monolithViews)
             {
-                if (v.Activated == 5) { this.expTopSpent.Add(v.EntityNum); continue; }
-                this.expTopPrices[v.EntityNum] = v.Best;   // live price wins (a committed recipe re-prices it)
-            }
+                if (v.Activated == 5) continue;
+                if (v.HasPos)
+                {
+                    bool dup = false;
+                    foreach (var q in seen)
+                        if (Vector2.DistanceSquared(q, v.GridPos) <= ExpMonolithSameSpot * ExpMonolithSameSpot) { dup = true; break; }
+                    if (dup) continue;
+                    seen.Add(v.GridPos);
+                }
 
-            double top1 = 0, top2 = 0, total = 0;
-            foreach (var kv in this.expTopPrices)
-            {
-                double p = kv.Value;
-                if (p <= 0 || this.expTopSpent.Contains(kv.Key)) continue;
+                count++;
+                double p = v.Best;
+                if (p <= 0) continue;
                 total += p;
                 if (p > top1) { top2 = top1; top1 = p; }
                 else if (p > top2) top2 = p;
             }
 
+            livePos?.AddRange(seen);
+        }
+
+        private void DrawExpeditionMonolithTopLine()
+        {
+            if (this.ExpCurrentIsGrand()) return;   // Grand has its own summary next to the strategy picker
+
+            this.ExpLiveMonolithTotals(out double top1, out double top2, out double total, out _, null);
             if (top1 <= 0) return;
 
             // The strip sits at GameUi→[a][b][c], but none of the three indices is stable: the root index moved
@@ -6818,21 +6821,20 @@ namespace RunecraftHelper
         private void DrawExpeditionGrandSummary(Vector2 at)
         {
             int chests = 0;
-            double top1 = 0, top2 = 0, total = 0;
-            int monos = 0;
+            // Monolith prices and count from the same live list as the map (see ExpLiveMonolithTotals); the runes
+            // still come from the planner cache (it carries the chain's rune mask), but only for monoliths that
+            // are still on the map, so a collected one no longer advertises its runes.
+            var livePos = new List<Vector2>();
+            this.ExpLiveMonolithTotals(out double top1, out double top2, out double total, out int monos, livePos);
             var runeBest = new Dictionary<int, int>();   // rune id → most sockets of a monolith offering it
             foreach (var t in this.expTargetCache.Values)
             {
                 if (t.Kind == ExpKind.Marker && t.Info == ExpRareCurrencyChestIcon) { chests++; continue; }
                 if (t.Kind != ExpKind.Monolith) continue;
-                monos++;
-                double r = t.Reward;
-                if (r > 0)
-                {
-                    total += r;
-                    if (r > top1) { top2 = top1; top1 = r; }
-                    else if (r > top2) top2 = r;
-                }
+                bool onMap = false;
+                foreach (var q in livePos)
+                    if (Vector2.DistanceSquared(q, t.Pos) <= ExpMonolithSameSpot * ExpMonolithSameSpot) { onMap = true; break; }
+                if (!onMap) continue;
 
                 for (int id = 0; id < 64; id++)
                     if ((t.RuneMask & (1UL << id)) != 0 && (!runeBest.TryGetValue(id, out var sk) || t.Sockets > sk))

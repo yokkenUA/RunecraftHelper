@@ -206,8 +206,6 @@ namespace RunecraftHelper
         private bool monolithLoadTried;
 
         private List<MonoView> monolithViews = new();
-        private readonly HashSet<long> monolithCollectedIds = new();   // ids seen collected (activated >= 7)
-        private string monolithCollectedArea = string.Empty;
         private DateTime nextMonolithScanUtc = DateTime.MinValue;
 
         // ── recipe data (offline) ────────────────────────────────────────────
@@ -836,11 +834,6 @@ namespace RunecraftHelper
             var area = Core.States.InGameStateObject.CurrentAreaInstance;
             if (area == null) return list;
             int areaLevel = area.CurrentAreaLevel;
-            if (area.AreaHash != this.monolithCollectedArea)   // entity ids restart per area
-            {
-                this.monolithCollectedArea = area.AreaHash;
-                this.monolithCollectedIds.Clear();
-            }
 
             Vector2 pg = default;
             bool havePlayer = false;
@@ -897,13 +890,7 @@ namespace RunecraftHelper
                         v.IsRerolled = s.Value != 0;
                 }
                 v.SmStates = smDump.ToString();
-                if (collected)
-                {
-                    // Remembered for the monolith top line: a collected monolith leaves this list, and the
-                    // line must not take its cached price back (it is cleared per area there).
-                    this.monolithCollectedIds.Add(e.Id);
-                    continue;
-                }
+                if (collected) continue;
 
                 if (e.TryGetComponent<Render>(out var r))
                 {
