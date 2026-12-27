@@ -38,6 +38,8 @@
   "mono.price_currency": "価格の通貨",
   "mono.min_value": "この値未満のモノリスを隠す",
   "mono.min_value_hint": "これより安いモノリスはマップに表示されず、ルートのアンカーにもなりません\n（通過する爆発では回収されます）。0 = すべて表示。",
+  "mono.keep_sockets": "ソケット数がこれ以上のモノリスを残す",
+  "mono.keep_sockets_hint": "ソケット数がこれ以上のモノリスは、価格しきい値未満や価格なしでもマップに残ります\n（価格は0と表示）。Runes 戦略ではルートのアンカーにもなります。0 = オフ。",
   "mono.highlight": "ハイライトしきい値",
   "mono.highlight_hint": "マップ上のモノリス価格を色分け：しきい値以上は緑、\n0.6x 以上は黄、それ未満は色なし。0 = オフ（価格の色を使用）。",
   "mono.currency_exalted": "Exalted Orb",

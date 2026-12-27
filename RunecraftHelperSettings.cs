@@ -264,6 +264,11 @@ namespace RunecraftHelper
         // Replaced ExpMonolithMinEx (planner window, retired) as the route gate on 2026-12-20.
         public float MonolithRewardsMinExalted = 0f;
 
+        // Monoliths with at least this many sockets stay on the map whatever MonolithRewardsMinExalted says,
+        // even without a priced recipe (the pill then reads "sockets | 0"). Under the Runes strategy it is
+        // also a route anchor. 0 = off. (user request 2026-12-27)
+        public int MonolithKeepSocketsMin = 0;
+
         // Monolith Rewards header highlight by absolute value. If a monolith's best reward value (ex)
         // reaches this threshold its header is tinted green; from 0.6× the threshold up to it, yellow;
         // below 0.6× it is not tinted. 0 disables the threshold highlight (header falls back to ColorMode).

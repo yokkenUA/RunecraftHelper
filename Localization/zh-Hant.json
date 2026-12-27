@@ -38,6 +38,8 @@
   "mono.price_currency": "價格通貨",
   "mono.min_value": "隱藏低於此值的巨石",
   "mono.min_value_hint": "低於此值的巨石不會顯示在地圖上，也不會成為路線錨點\n（經過它的爆炸仍會拾取）。0 = 全部顯示。",
+  "mono.keep_sockets": "保留插槽數 >= 的巨石",
+  "mono.keep_sockets_hint": "插槽數不少於此值的巨石即使低於價格閾值或沒有價格也會留在地圖上\n（價格顯示為 0）。在 Runes 策略下它也是路線錨點。0 = 關閉。",
   "mono.highlight": "高亮閾值",
   "mono.highlight_hint": "為地圖上的巨石價格著色：達到閾值為綠色，\n0.6x 以上為黃色，低於則無色。0 = 關閉（使用價格顏色）。",
   "mono.currency_exalted": "Exalted Orb",

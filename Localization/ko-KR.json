@@ -38,6 +38,8 @@
   "mono.price_currency": "가격 화폐",
   "mono.min_value": "이보다 싼 모노리스 숨기기",
   "mono.min_value_hint": "이보다 싼 모노리스는 지도에 표시되지 않고 경로 기준점이 되지 않습니다\n(지나가는 폭발은 여전히 획득합니다). 0 = 모두 표시.",
+  "mono.keep_sockets": "소켓 수 이상 모노리스 유지",
+  "mono.keep_sockets_hint": "소켓 수가 이 값 이상인 모노리스는 가격 기준 미만이거나 가격이 없어도 지도에 남습니다\n(0으로 표시). Runes 전략에서는 경로 기준점도 됩니다. 0 = 끔.",
   "mono.highlight": "강조 임계값",
   "mono.highlight_hint": "지도의 모노리스 가격 색상: 임계값 이상 녹색,\n0.6x 이상 노란색, 그 미만은 색 없음. 0 = 끔 (가격 색상 사용).",
   "mono.currency_exalted": "Exalted Orb",

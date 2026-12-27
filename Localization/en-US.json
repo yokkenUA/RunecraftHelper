@@ -38,6 +38,8 @@
   "mono.price_currency": "Price currency",
   "mono.min_value": "Hide monoliths under",
   "mono.min_value_hint": "A monolith worth less is not shown on the map and is not a route anchor\n(a blast that passes over it still takes it). 0 = show all.",
+  "mono.keep_sockets": "Keep monoliths with sockets >=",
+  "mono.keep_sockets_hint": "A monolith with at least this many sockets stays on the map even below the value bar\nor without a price (shown as 0). Under the Runes strategy it is also a route anchor. 0 = off.",
   "mono.highlight": "Highlight threshold",
   "mono.highlight_hint": "Tints a monolith's price on the map: green at/above the threshold,\nyellow from 0.6x up to it, none below. 0 = off (use Price color).",
   "mono.currency_exalted": "Exalted Orb",

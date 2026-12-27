@@ -38,6 +38,8 @@
   "mono.price_currency": "Moneda del precio",
   "mono.min_value": "Ocultar monolitos por debajo de",
   "mono.min_value_hint": "Un monolito de menor valor no se muestra en el mapa ni es ancla de la ruta\n(una explosión que lo alcance lo recoge igualmente). 0 = mostrar todos.",
+  "mono.keep_sockets": "Mantener monolitos con engarces >=",
+  "mono.keep_sockets_hint": "Un monolito con al menos tantos engarces sigue en el mapa aunque esté bajo el umbral\no sin precio (se muestra 0). Con la estrategia Runes también es ancla de la ruta. 0 = desactivado.",
   "mono.highlight": "Umbral de resaltado",
   "mono.highlight_hint": "Colorea el precio de un monolito en el mapa: verde desde el umbral,\namarillo desde 0.6x, sin color por debajo. 0 = desactivado (usa Color del precio).",
   "mono.currency_exalted": "Exalted Orb",

@@ -38,6 +38,8 @@
   "mono.price_currency": "Devise du prix",
   "mono.min_value": "Masquer les monolithes sous",
   "mono.min_value_hint": "Un monolithe de moindre valeur n'est pas affiché sur la carte et n'est pas une ancre de route\n(une explosion qui le touche le prend quand même). 0 = tout afficher.",
+  "mono.keep_sockets": "Garder les monolithes avec châsses >=",
+  "mono.keep_sockets_hint": "Un monolithe avec au moins autant de châsses reste sur la carte même sous le seuil\nou sans prix (affiché 0). Avec la stratégie Runes, c'est aussi une ancre de route. 0 = désactivé.",
   "mono.highlight": "Seuil de surbrillance",
   "mono.highlight_hint": "Colore le prix d'un monolithe sur la carte : vert à partir du seuil,\njaune dès 0.6x, aucune couleur en dessous. 0 = désactivé (Couleur du prix).",
   "mono.currency_exalted": "Exalted Orb",

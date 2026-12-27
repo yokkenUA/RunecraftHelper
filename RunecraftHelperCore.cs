@@ -368,6 +368,13 @@ namespace RunecraftHelper
                     "A monolith worth less is not shown on the map and is not a route anchor\n" +
                     "(a blast that passes over it still takes it). 0 = show all."));
 
+                ImGui.SetNextItemWidth(120f);
+                if (ImGui.InputInt(this.L("mono.keep_sockets", "Keep monoliths with sockets >="), ref this.Settings.MonolithKeepSocketsMin))
+                    this.Settings.MonolithKeepSocketsMin = Math.Clamp(this.Settings.MonolithKeepSocketsMin, 0, 20);
+                ImGui.TextDisabled(this.L("mono.keep_sockets_hint",
+                    "A monolith with at least this many sockets stays on the map even below the value bar\n" +
+                    "or without a price (shown as 0). Under the Runes strategy it is also a route anchor. 0 = off."));
+
                 this.DrawExaltedThreshold("mono.highlight", "Highlight threshold",
                                           ref this.Settings.MonolithHighlightThreshold);
                 ImGui.TextDisabled(this.L("mono.highlight_hint",

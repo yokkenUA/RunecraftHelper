@@ -2690,7 +2690,7 @@ namespace RunecraftHelper
             foreach (var f in this.expProps) propR += f.Radius + f.Size;
 
             return $"{s.ExpPlacementDistancePct}|{s.ExpBlastRadiusPct}|{s.MonolithRewardsMinExalted}|" +
-                   $"{s.ExpMonolithMinSockets}|{this.expProps.Count},{propR:F0}|" +
+                   $"{s.ExpMonolithMinSockets},{s.MonolithKeepSocketsMin}|{this.expProps.Count},{propR:F0}|" +
                    $"{wb}|{mb}|{monoN}|{monoSum:F0}|{anchor.X:F0},{anchor.Y:F0}|" +
                    $"{this.ExpEffectiveTotal()}|{this.expCtrlResolved}|{this.expHasDetonator}|" +
                    $"{s.ExpMinMarkersPerSpareCharge}|{bb}|{rb}|{rc}|{this.ExpRuneCustomFingerprint()}";
@@ -2875,6 +2875,8 @@ namespace RunecraftHelper
 
                 double w = 0;
                 bool primary = false;
+                bool keepBySockets = t.Kind == ExpKind.Monolith && s.MonolithKeepSocketsMin > 0 &&
+                                     t.Sockets >= s.MonolithKeepSocketsMin;
                 if (t.Kind == ExpKind.Monolith)
                 {
                     // "Monolith min (ex)" used to be an ADMISSION filter: a monolith under it was struck from
@@ -2920,14 +2922,16 @@ namespace RunecraftHelper
                         anyWorthTheWalk = true;
                         ExpLog(inp, $"[gate] monolith ({t.Pos.X:F0},{t.Pos.Y:F0}) reward {t.Reward:F0} ex ≥ 1 div ⇒ ANCHOR (rush)");
                     }
-                    else if (t.Value > 0 && runesRoute)
+                    else if (runesRoute && (t.Value > 0 || keepBySockets))
                     {
                         // Runes: the detour is worth it for a RUNE, judged in points (0-100) -- the recipe price
                         // plays no part in this strategy. Size stays the second way in, as below.
-                        w = t.Value;
+                        // "Keep monoliths with sockets >=" (MonolithKeepSocketsMin) also makes an anchor here,
+                        // priced or not: its waves carry every rune propagated before it (user request 2026-12-27).
+                        w = Math.Max(t.Value, 1.0);
                         double pts = t.RuneId >= 0 && t.RuneId < runePts.Length ? runePts[t.RuneId] : 0.0;
                         bool worthTheWalk = t.RuneId >= 0 && pts >= s.RuneAnchorMinPoints;
-                        bool bigEnough = s.ExpMonolithMinSockets > 0 && t.Sockets >= s.ExpMonolithMinSockets;
+                        bool bigEnough = (s.ExpMonolithMinSockets > 0 && t.Sockets >= s.ExpMonolithMinSockets) || keepBySockets;
                         if (worthTheWalk) anyWorthTheWalk = true;
                         primary = worthTheWalk || bigEnough;
                         string runeName = t.RuneId >= 0 && t.RuneId < AllRuneNames.Length ? AllRuneNames[t.RuneId] : "-";
@@ -2936,7 +2940,7 @@ namespace RunecraftHelper
                                     (primary
                                         ? "ANCHOR (" + (worthTheWalk ? $"≥ {s.RuneAnchorMinPoints} pts" : string.Empty) +
                                           (worthTheWalk && bigEnough ? ", " : string.Empty) +
-                                          (bigEnough ? $"≥ {s.ExpMonolithMinSockets} sockets" : string.Empty) + ")"
+                                          (bigEnough ? $"≥ {(keepBySockets ? s.MonolithKeepSocketsMin : s.ExpMonolithMinSockets)} sockets" : string.Empty) + ")"
                                         : "pickup only (under both gates)"));
                     }
                     else if (t.Value > 0)
@@ -5697,6 +5701,14 @@ namespace RunecraftHelper
                         w = t.Value;
                         primary = rush || t.Value >= s.MonolithRewardsMinExalted ||
                                   (s.ExpMonolithMinSockets > 0 && t.Sockets >= s.ExpMonolithMinSockets);
+                    }
+
+                    // Runes route: "Keep monoliths with sockets >=" is an anchor, priced or not (as in the planner).
+                    if (this.ExpStrategyUsesRunes() && s.MonolithKeepSocketsMin > 0 &&
+                        t.Sockets >= s.MonolithKeepSocketsMin)
+                    {
+                        if (w <= 0) w = 1.0;
+                        primary = true;
                     }
 
                     if (s.ExpGainingTraction && !rush && !this.ExpCurrentIsGrand())

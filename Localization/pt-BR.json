@@ -38,6 +38,8 @@
   "mono.price_currency": "Moeda do preço",
   "mono.min_value": "Ocultar monólitos abaixo de",
   "mono.min_value_hint": "Um monólito de menor valor não aparece no mapa e não é âncora da rota\n(uma explosão que passe por ele ainda o pega). 0 = mostrar todos.",
+  "mono.keep_sockets": "Manter monólitos com engastes >=",
+  "mono.keep_sockets_hint": "Um monólito com pelo menos tantos engastes continua no mapa mesmo abaixo do limite\nou sem preço (mostrado como 0). Na estratégia Runes também é âncora da rota. 0 = desligado.",
   "mono.highlight": "Limite de destaque",
   "mono.highlight_hint": "Colore o preço de um monólito no mapa: verde a partir do limite,\namarelo a partir de 0.6x, sem cor abaixo. 0 = desligado (usa Cor do preço).",
   "mono.currency_exalted": "Exalted Orb",

@@ -38,6 +38,8 @@
   "mono.price_currency": "Preiswährung",
   "mono.min_value": "Monolithe ausblenden unter",
   "mono.min_value_hint": "Ein günstigerer Monolith wird nicht auf der Karte gezeigt und ist kein Routen-Anker\n(eine Explosion, die ihn trifft, nimmt ihn trotzdem mit). 0 = alle zeigen.",
+  "mono.keep_sockets": "Monolithe mit Sockeln >= behalten",
+  "mono.keep_sockets_hint": "Ein Monolith mit mindestens so vielen Sockeln bleibt auf der Karte, auch unter der Wertgrenze\noder ohne Preis (als 0 gezeigt). Mit der Strategie Runes ist er auch ein Routen-Anker. 0 = aus.",
   "mono.highlight": "Hervorhebungsschwelle",
   "mono.highlight_hint": "Färbt den Preis eines Monolithen auf der Karte: grün ab der Schwelle,\ngelb ab 0.6x, darunter keine Farbe. 0 = aus (Preisfarbe verwenden).",
   "mono.currency_exalted": "Exalted Orb",

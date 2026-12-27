@@ -366,7 +366,9 @@ namespace RunecraftHelper
                 int stopNo = this.ExpRuneOrderNumber(v.EntityNum);
                 bool stopHover = this.ExpRuneOrderHovered(v.EntityNum);
                 float minEx = this.Settings.MonolithRewardsMinExalted;
-                if (stopNo == 0 && !stopHover && minEx > 0f && v.Best < minEx && v.BestCombined < minEx) continue;
+                int keepSockets = this.Settings.MonolithKeepSocketsMin;
+                bool keepBySockets = keepSockets > 0 && v.HoleCount >= keepSockets;
+                if (stopNo == 0 && !stopHover && !keepBySockets && minEx > 0f && v.Best < minEx && v.BestCombined < minEx) continue;
 
                 // The rune goes into the PRICE row, never onto the glow row above it: a committed
                 // monolith's glow row can only ever list runes of that same committed recipe, so the two
@@ -382,7 +384,7 @@ namespace RunecraftHelper
 
                 // A monolith whose committed recipe has no price at all now draws a label too, where before
                 // it drew nothing: naming the rune is exactly the case this feature exists for.
-                bool hasPrice = (showPrice && (runeMode == MapRuneMode.Replace || v.Best > 0)) || stopNo > 0 || stopHover;
+                bool hasPrice = (showPrice && (runeMode == MapRuneMode.Replace || v.Best > 0 || keepBySockets)) || stopNo > 0 || stopHover;
                 bool hasGlow = showGlow && runeMode == MapRuneMode.None && v.GlowRuneLabels.Count > 0;
                 if (!hasPrice && !hasGlow) continue;
 
@@ -423,6 +425,12 @@ namespace RunecraftHelper
                     {
                         var price = this.FormatPriceCompact(v.Best);
                         parts.Add((price, this.MonolithValueColor(v.Best, maxBest, out _), ImGui.CalcTextSize(price).X * k));
+                    }
+                    else if (keepBySockets)
+                    {
+                        // Kept by its socket count, no priced recipe: say "0" rather than leave the price out.
+                        var price = this.FormatPriceCompact(0);
+                        parts.Add((price, MapPillZeroCol, ImGui.CalcTextSize(price).X * k));
                     }
 
                     if (parts.Count > 0 || sockets != null)
@@ -499,6 +507,7 @@ namespace RunecraftHelper
         private const uint MapPillSegBg = 0x66000000u;       // extra darkening under the socket count
         private const uint MapPillDivider = 0x40FFFFFFu;     // faint white segment divider
         private const uint MapPillSocketCol = 0xFF33E6FFu;   // yellow (ABGR), Atlas's hop colour
+        private const uint MapPillZeroCol = 0xFFB0B0B0u;     // grey: no priced recipe (kept by sockets)
 
         private void DrawMonolithRewardsWindow()
         {
