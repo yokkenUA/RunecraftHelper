@@ -220,8 +220,8 @@ namespace RunecraftHelper
         private static readonly Dictionary<string, float> ExpDefaultRewardWeights = new(StringComparer.Ordinal)
         {
             ["RewardChestCurrencyRare"] = 40f,
-            ["RewardChestArmour"] = 10f,
-            ["RewardChestWeapons"] = 10f,
+            ["RewardChestArmour"] = 35f,    // 10 -> 35 (user request 2026-12-29)
+            ["RewardChestWeapons"] = 35f,   // 10 -> 35 (user request 2026-12-29)
             ["RewardChestCurrency"] = 25f,
             // A flag without a reward icon. This table only values markers on GRAND (Normal weighs flags by
             // pole height instead), and Grand flags are inert -- worth nothing. At the catch-all 1 they still
@@ -236,6 +236,8 @@ namespace RunecraftHelper
 
         // Minimap icon of the rare currency ("chaos") reward chest -- counted by the Grand summary.
         private const string ExpRareCurrencyChestIcon = "RewardChestCurrencyRare";
+        private const string ExpWeaponsChestIcon = "RewardChestWeapons";
+        private const string ExpArmourChestIcon = "RewardChestArmour";
 
         // The active reward/target profile. Guarantees a non-empty list, migrating the legacy flat ExpRewardWeights
         // dict into a "Default" profile the first time (one-off). Always returns a real profile. Render-thread only
@@ -919,8 +921,9 @@ namespace RunecraftHelper
             public ExpCachedTarget(Vector2 pos, StdTuple3D<float> world, ExpKind kind, string info, double value,
                                    float groundZ = 0f, int waves = 0, double uplift = 0.0, int runeId = -1,
                                    double reward = 0.0, int sockets = 0, ulong runeMask = 0UL,
-                                   bool runeLocked = false, bool empowered = false)
+                                   bool runeLocked = false, bool empowered = false, double chainEx = 0.0)
             {
+                this.ChainEx = chainEx;
                 this.Pos = pos;
                 this.World = world;
                 this.Kind = kind;
@@ -936,6 +939,13 @@ namespace RunecraftHelper
                 this.RuneLocked = runeLocked;
                 this.Empowered = empowered;
             }
+
+            // A monolith's rune-chain value (MonoView.ChainBestEx, last seen non-zero). Kept apart from Reward so
+            // Value can be re-derived when the strategy changes (ExpRefreshMonolithValues): Value used to freeze
+            // the figure of the strategy in force when the monolith was last read, and "keep the last known value"
+            // then carried Runes chain values into a Chaos chest rush plan (live 2026-12-29: every monolith,
+            // a 9 ex one included, became a rush anchor).
+            public double ChainEx { get; }
 
             // Every rune the monolith could propagate (bit per rune id); a committed one has just its rune.
             public ulong RuneMask { get; }
@@ -1062,10 +1072,15 @@ namespace RunecraftHelper
                 // (ApplyExpeditionMapMods), so nothing to carry over or reset here.
             }
 
+            // Cached monoliths out of the bubble carry the value of the strategy in force when they were read;
+            // re-derive it for the strategy in force now (Auto may have switched since).
+            this.ExpRefreshMonolithValues();
+
             // Monolith ex-values reused from RunecraftHelper's own (patch-current) scan.
             this.EnsureExpeditionMonoliths();
             var monoByAddr = new Dictionary<long, double>();
             var monoRewardByAddr = new Dictionary<long, double>();
+            var monoChainExByAddr = new Dictionary<long, double>();
             var monoSocketsByAddr = new Dictionary<long, int>();
             var monoChainByAddr = new Dictionary<long, (int Waves, double Uplift, int RuneId, ulong Mask, bool Locked, bool Emp)>();
             var foreignMonos = new HashSet<long>();
@@ -1080,6 +1095,7 @@ namespace RunecraftHelper
                 // the detonation order, which the router only fixes later. Off ⇒ reward price, as before.
                 monoByAddr[mv.EntityId] = this.ExpMonolithRouteValue(mv);
                 monoRewardByAddr[mv.EntityId] = mv.Best;
+                monoChainExByAddr[mv.EntityId] = mv.ChainRuneEx;
                 monoSocketsByAddr[mv.EntityId] = mv.HoleCount;
 
                 // Chain SHAPE (waves + best propagatable uplift), kept separate from the ex value because the
@@ -1204,17 +1220,21 @@ namespace RunecraftHelper
 
                     monoByAddr.TryGetValue(e.Address.ToInt64(), out var best);
                     monoRewardByAddr.TryGetValue(e.Address.ToInt64(), out var bestReward);
+                    monoChainExByAddr.TryGetValue(e.Address.ToInt64(), out var bestChainEx);
                     monoSocketsByAddr.TryGetValue(e.Address.ToInt64(), out var bestSockets);
                     others.Add((ExpKind.Monolith, pos, world, "monolith", best));
-                    // Cache it; keep the last KNOWN ex value when this scan reads 0 (out of bubble).
-                    double keep = best;
+                    // Cache it; keep the last KNOWN raw figures (reward price, chain value) when this scan reads 0
+                    // (out of bubble). The strategy value is derived from them, never kept itself: a strategy
+                    // that values this monolith at 0 (rush, under a Divine) must not inherit another strategy's
+                    // figure.
                     double keepReward = bestReward;
+                    double keepChainEx = bestChainEx;
                     int keepSockets = bestSockets;
                     monoChainByAddr.TryGetValue(e.Address.ToInt64(), out var chain);
-                    if (best <= 0 && this.expTargetCache.TryGetValue((long)e.Id, out var oldMono))
+                    if (this.expTargetCache.TryGetValue((long)e.Id, out var oldMono) && oldMono.Kind == ExpKind.Monolith)
                     {
-                        keep = oldMono.Value;
-                        keepReward = oldMono.Reward;
+                        if (keepReward <= 0) keepReward = oldMono.Reward;
+                        if (keepChainEx <= 0) keepChainEx = oldMono.ChainEx;
                         if (keepSockets <= 0) keepSockets = oldMono.Sockets;
                         if (chain.Waves <= 0)
                             chain = (oldMono.Waves, oldMono.Uplift, oldMono.RuneId, oldMono.RuneMask,
@@ -1234,16 +1254,18 @@ namespace RunecraftHelper
                         foreach (var k in dupes)
                         {
                             var old = this.expTargetCache[k];
-                            if (keep <= 0 && old.Value > 0) { keep = old.Value; keepReward = old.Reward; }
+                            if (keepReward <= 0) keepReward = old.Reward;
+                            if (keepChainEx <= 0) keepChainEx = old.ChainEx;
                             if (keepSockets <= 0) keepSockets = old.Sockets;
                             if (chain.Waves <= 0)
                                 chain = (old.Waves, old.Uplift, old.RuneId, old.RuneMask, old.RuneLocked, old.Empowered);
                             this.expTargetCache.Remove(k);
                         }
 
+                    double keep = this.ExpMonoStrategyValue(keepReward, keepChainEx);
                     this.expTargetCache[(long)e.Id] = new ExpCachedTarget(
                         pos, world, ExpKind.Monolith, "monolith", keep, 0f, chain.Waves, chain.Uplift, chain.RuneId,
-                        keepReward, keepSockets, chain.Mask, chain.Locked, chain.Emp);
+                        keepReward, keepSockets, chain.Mask, chain.Locked, chain.Emp, keepChainEx);
                     continue;
                 }
 
@@ -2616,6 +2638,7 @@ namespace RunecraftHelper
         // itself runs ONLY when Run is pressed (editing weights/sliders must stay lag-free).
         private string BuildRouteFingerprint()
         {
+            this.ExpRefreshMonolithValues();   // strategy switch: re-value before summing (cheap, no-op when current)
             var s = this.Settings;
             var anchor = this.expDetonatorPos;
 
@@ -2712,6 +2735,8 @@ namespace RunecraftHelper
         // touches live game state (the walk grid and target cache are mutated by scans on the main thread).
         private ExpRouteInputs BuildRouteInputs()
         {
+            // The strategy may have changed since the last scan: value cached monoliths for the one in force now.
+            this.ExpRefreshMonolithValues();
             var s = this.Settings;
             float effDist = this.ExpBasePlacementDistance() * (1f + (s.ExpPlacementDistancePct / 100f));
             float effRadius = this.ExpBaseBlastRadius() * (1f + (s.ExpBlastRadiusPct / 100f));
@@ -2993,11 +3018,11 @@ namespace RunecraftHelper
                     // get their profile weight; inert flags fall to the catch-all default and stay negligible).
                     if (rush)
                     {
-                        // Rush (Grand only): the "Currency (rare)" chests ARE the run -- route drivers. Plain
+                        // Rush (Grand only): the "Currency (rare)", Weapons and Armour chests ARE the run -- route drivers. Plain
                         // "Currency" chests are secondary (spare charges only); every other reward type is
                         // ignored. Weight from the target profile, but never 0: the strategy, not a profile
                         // slider, decides that these are collected.
-                        if (string.Equals(t.Info, ExpChaosChestIcon, StringComparison.Ordinal))
+                        if (ExpIsRushChestIcon(t.Info))
                         {
                             w = Math.Max(1.0, this.ExpEffectiveRewardWeight(t.Info));
                             primary = true;
@@ -3186,17 +3211,46 @@ namespace RunecraftHelper
         // The strategy decides what counts: Monoliths = reward only, Runes = the propagated rune only (points
         // × waves on the route scale), ChaosChestRush = the reward, and only once it reaches a Divine (anything
         // cheaper is not worth a charge that could open a chest instead).
-        private double ExpMonolithRouteValue(MonoView mv)
+        private double ExpMonolithRouteValue(MonoView mv) => this.ExpMonoStrategyValue(mv.Best, mv.ChainRuneEx);
+
+        // The same rule from a monolith's raw figures, so a cached (out-of-bubble) monolith is re-valued for the
+        // strategy in force now rather than the one in force when it was last read.
+        private double ExpMonoStrategyValue(double reward, double chainEx) =>
+            this.ExpMonoStrategyValue(reward, chainEx, this.ExpActiveStrategy(), this.ExpStrategyUsesRunes());
+
+        private double ExpMonoStrategyValue(double reward, double chainEx, ExpStrategy st, bool usesRunes)
         {
-            switch (this.ExpActiveStrategy())
+            switch (st)
             {
                 case ExpStrategy.Runes:
-                    return this.ExpStrategyUsesRunes() ? mv.ChainBestEx : 0.0;
+                    return usesRunes ? chainEx : 0.0;
                 case ExpStrategy.ChaosChestRush:
                     double div = this.priceCache.DivineToExaltedRate;
-                    return div > 0 && mv.Best >= div ? mv.Best : 0.0;
+                    return div > 0 && reward >= div ? reward : 0.0;
                 default:
-                    return mv.Best;
+                    return reward;
+            }
+        }
+
+        // Re-derive every cached monolith's Value for the current strategy (cheap: a few dozen entries). Run
+        // after each scan, so an Auto switch or a strategy pick takes effect on monoliths out of the bubble too.
+        private readonly List<long> expRevalueKeys = new();
+
+        private void ExpRefreshMonolithValues()
+        {
+            this.expRevalueKeys.Clear();
+            var st = this.ExpActiveStrategy();   // once: under Auto it walks the monoliths itself
+            bool usesRunes = this.ExpStrategyUsesRunes();
+            foreach (var kv in this.expTargetCache)
+                if (kv.Value.Kind == ExpKind.Monolith &&
+                    this.ExpMonoStrategyValue(kv.Value.Reward, kv.Value.ChainEx, st, usesRunes) != kv.Value.Value)
+                    this.expRevalueKeys.Add(kv.Key);
+            foreach (var k in this.expRevalueKeys)
+            {
+                var t = this.expTargetCache[k];
+                this.expTargetCache[k] = new ExpCachedTarget(
+                    t.Pos, t.World, t.Kind, t.Info, this.ExpMonoStrategyValue(t.Reward, t.ChainEx, st, usesRunes), t.GroundZ, t.Waves,
+                    t.Uplift, t.RuneId, t.Reward, t.Sockets, t.RuneMask, t.RuneLocked, t.Empowered, t.ChainEx);
             }
         }
 
@@ -3222,7 +3276,7 @@ namespace RunecraftHelper
         {
             ExpStrategy.Auto => this.L("exp.strategy_auto", "Auto"),
             ExpStrategy.Runes => this.L("exp.strategy_runes", "Runes"),
-            ExpStrategy.ChaosChestRush => this.L("exp.strategy_chaos_rush", "Chaos chest rush"),
+            ExpStrategy.ChaosChestRush => this.L("exp.strategy_chaos_rush", "Chest rush"),
             _ => this.L("exp.strategy_monoliths", "Monoliths"),
         };
 
@@ -3359,7 +3413,7 @@ namespace RunecraftHelper
             if (ImGui.InputFloat(this.L("exp.auto_reward_div", "Divine") + "##autodiv", ref s.ExpAutoRewardMinDiv, 0.5f, 1f, "%.1f"))
                 s.ExpAutoRewardMinDiv = Math.Clamp(s.ExpAutoRewardMinDiv, 0f, 1000f);
 
-            ImGui.TextUnformatted(this.L("exp.auto_rush", "3. Else Chaos chest rush (Grand) / Monoliths (normal expedition)."));
+            ImGui.TextUnformatted(this.L("exp.auto_rush", "3. Else Chest rush (Grand) / Monoliths (normal expedition)."));
             ImGui.Unindent();
         }
 
@@ -3417,6 +3471,14 @@ namespace RunecraftHelper
         private bool ExpStrategyUsesReward() => this.ExpActiveStrategy() != ExpStrategy.Runes;
 
         private const string ExpChaosChestIcon = "RewardChestCurrencyRare";
+
+        // Chest rush route drivers: rare currency, weapons and armour chests (weapons / armour added 2026-12-29,
+        // user request; the strategy was "Chaos chest rush" before). Every other strategy keeps these chests
+        // secondary -- taken on the way or by a spare charge, never a detour of their own.
+        private static bool ExpIsRushChestIcon(string icon) =>
+            string.Equals(icon, ExpChaosChestIcon, StringComparison.Ordinal) ||
+            string.Equals(icon, ExpWeaponsChestIcon, StringComparison.Ordinal) ||
+            string.Equals(icon, ExpArmourChestIcon, StringComparison.Ordinal);
         // Rush leftovers: once every rare chest is on the route, spare charges go to the plain currency chests.
         private const string ExpRushSpareChestIcon = "RewardChestCurrency";
 
@@ -5477,7 +5539,7 @@ namespace RunecraftHelper
                 return center + new Vector2((d.X - d.Y) * cos, (dz - (d.X + d.Y)) * sin);
             }
 
-            var dl = ImGui.GetForegroundDrawList();
+            var dl = ImGui.GetBackgroundDrawList();
             int nextIndex = this.ExpNextIndex();
             var prev = Project(this.expDetonatorPos, this.expDetonatorWorld.Z);
             dl.AddCircleFilled(prev, 4f, 0xFFFFFFFFu);
@@ -5585,7 +5647,7 @@ namespace RunecraftHelper
                 return center + new Vector2((dx - dy) * cos, (dz - (dx + dy)) * sin);
             }
 
-            var dl = ImGui.GetForegroundDrawList();
+            var dl = ImGui.GetBackgroundDrawList();
             const uint propCol = 0xFF3CA0FFu;   // orange (ABGR)
 
             foreach (var f in this.expProps)
@@ -5655,7 +5717,7 @@ namespace RunecraftHelper
                 return center + new Vector2((dx - dy) * cos, (dz - (dx + dy)) * sin);
             }
 
-            var dl = ImGui.GetForegroundDrawList();
+            var dl = ImGui.GetBackgroundDrawList();
             float hs = Math.Max(1f, 0.5f * (float)Math.Sqrt((cos * cos) + (sin * sin)));  // cell half-size in px
 
             foreach (var g in this.expGates)
@@ -5721,7 +5783,7 @@ namespace RunecraftHelper
                 {
                     if (rush)
                     {
-                        if (string.Equals(t.Info, ExpChaosChestIcon, StringComparison.Ordinal))
+                        if (ExpIsRushChestIcon(t.Info))
                         {
                             w = Math.Max(1.0, this.ExpEffectiveRewardWeight(t.Info));
                             primary = true;
@@ -5839,7 +5901,7 @@ namespace RunecraftHelper
         private static void ExpDrawHeatLayer(ExpHeatLayer layer, Func<float, float, Vector2> project, bool cool)
         {
             if (layer.Grid == null || layer.Nx <= 0) return;
-            var dl = ImGui.GetForegroundDrawList();
+            var dl = ImGui.GetBackgroundDrawList();
             int nx = layer.Nx, ny = layer.Ny;
             float step = layer.Step, half = 0.5f * step;
             for (int iy = 0; iy < ny; iy++)
@@ -6144,7 +6206,7 @@ namespace RunecraftHelper
             var pat = new Vector2(at2.X - (ps.X * 0.5f), at2.Y - ps.Y - 18f);
             uint col = hit == this.expHenges.Count ? 0xFF50E050u : 0xFF40C8FFu;   // green when all, amber otherwise
             var pad = new Vector2(8f, 3f);
-            var fg = ImGui.GetForegroundDrawList();
+            var fg = ImGui.GetBackgroundDrawList();
             fg.AddRectFilled(pat - pad, pat + ps + pad, 0xE0000000u, ps.Y);
             fg.AddRect(pat - pad, pat + ps + pad, col, ps.Y, ImDrawFlags.None, 2f);
             fg.AddText(pat, col, pill);
@@ -6199,7 +6261,7 @@ namespace RunecraftHelper
             }
 
             const uint orange = 0xFF1A8CFFu;   // ABGR: (255,140,26)
-            var fg = ImGui.GetForegroundDrawList();
+            var fg = ImGui.GetBackgroundDrawList();
             if (next >= 0)
             {
                 var c = this.expPlacedPts[next];
@@ -6832,7 +6894,7 @@ namespace RunecraftHelper
 
         private void DrawExpeditionGrandSummary(Vector2 at)
         {
-            int chests = 0;
+            int chests = 0, weaponChests = 0, armourChests = 0;
             // Monolith prices and count from the same live list as the map (see ExpLiveMonolithTotals); the runes
             // still come from the planner cache (it carries the chain's rune mask), but only for monoliths that
             // are still on the map, so a collected one no longer advertises its runes.
@@ -6841,7 +6903,13 @@ namespace RunecraftHelper
             var runeBest = new Dictionary<int, int>();   // rune id → most sockets of a monolith offering it
             foreach (var t in this.expTargetCache.Values)
             {
-                if (t.Kind == ExpKind.Marker && t.Info == ExpRareCurrencyChestIcon) { chests++; continue; }
+                if (t.Kind == ExpKind.Marker)
+                {
+                    if (t.Info == ExpRareCurrencyChestIcon) chests++;
+                    else if (t.Info == ExpWeaponsChestIcon) weaponChests++;
+                    else if (t.Info == ExpArmourChestIcon) armourChests++;
+                    continue;
+                }
                 if (t.Kind != ExpKind.Monolith) continue;
                 bool onMap = false;
                 foreach (var q in livePos)
@@ -6883,15 +6951,23 @@ namespace RunecraftHelper
                 var val = new Vector4(1f, 0.85f, 0.45f, 1f);
 
                 ImGui.TextColored(dim, this.L("exp.sum_chests", "Chests:"));
-                ImGui.SameLine();
-                ImGui.TextColored(val, chests.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                var tex = this.GetRewardIconTexture(ExpRareCurrencyChestIcon);
-                if (tex != IntPtr.Zero)
+                // Rare currency always (0 is information there); weapons / armour only when the map has some.
+                void ChestCount(int n, string icon)
                 {
-                    float sz = ImGui.GetTextLineHeight();
                     ImGui.SameLine();
-                    ImGui.Image(tex, new Vector2(sz, sz));
+                    ImGui.TextColored(val, n.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    var tex = this.GetRewardIconTexture(icon);
+                    if (tex != IntPtr.Zero)
+                    {
+                        float sz = ImGui.GetTextLineHeight();
+                        ImGui.SameLine();
+                        ImGui.Image(tex, new Vector2(sz, sz));
+                    }
                 }
+
+                ChestCount(chests, ExpRareCurrencyChestIcon);
+                if (weaponChests > 0) ChestCount(weaponChests, ExpWeaponsChestIcon);
+                if (armourChests > 0) ChestCount(armourChests, ExpArmourChestIcon);
 
                 ImGui.TextColored(dim, this.L("exp.sum_monoliths", "Monoliths:"));
                 ImGui.SameLine();

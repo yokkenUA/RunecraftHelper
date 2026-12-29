@@ -322,7 +322,7 @@ namespace RunecraftHelper
             center.X += 0.6f + this.Settings.MapValueXOffset;
             center.Y += 0.3f + this.Settings.MapValueYOffset;
 
-            var dl = ImGui.GetForegroundDrawList();
+            var dl = ImGui.GetBackgroundDrawList();
             var font = ImGui.GetFont();
             float ambient = ImGui.GetFontSize();
             float fontPx = ambient * Math.Clamp(this.Settings.MapLabelFontScale, 0.5f, 3f);
@@ -1652,6 +1652,7 @@ namespace RunecraftHelper
             // Rune-chain valuation (RunecraftHelperCore.RuneChain.cs; all zero/empty unless RuneChainEnabled).
             public double BestCombined;                    // best joint reward+chain value (falls back to Best)
             public double ChainBestEx;                     // the chain part of that joint best
+            public double ChainRuneEx;                     // best rune value alone, computed under every strategy
             public string ChainBestRune = string.Empty;    // rune the joint-best recipe would propagate
             public string ChainBestRecipeId = string.Empty; // that recipe's Expedition2Recipes Id
 

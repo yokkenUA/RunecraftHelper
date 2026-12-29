@@ -28,6 +28,10 @@ namespace RunecraftHelper
         private HashSet<long> expPlannedMissed = new();
         private long expRuneHoverKey;
         private long expRuneDragKey;   // row being dragged (highlight only)
+        private Vector2 expRuneWinPos;
+        private bool expRuneWinPosKnown;
+        private bool expRuneMapShownLast;
+        private const float ExpRuneMapGap = 12f;
 
         private void ExpRuneCustomReset()
         {
@@ -259,6 +263,19 @@ namespace RunecraftHelper
             this.ExpRuneEnsureDistances(views);
 
             ImGui.SetNextWindowPos(new Vector2(60f, 220f), ImGuiCond.FirstUseEver);
+
+            // The mini-map opens on the LEFT of the list: move the window left by the map's width when it appears
+            // (and back when it goes), so the list stays where the player had it instead of being pushed off-screen.
+            bool wantMap = this.expRuneCustom;
+            if (wantMap != this.expRuneMapShownLast && this.expRuneWinPosKnown)
+            {
+                float dx = this.ExpRuneMapSize().X + ExpRuneMapGap;
+                var p = this.expRuneWinPos;
+                p.X = Math.Max(0f, p.X + (wantMap ? -dx : dx));
+                ImGui.SetNextWindowPos(p, ImGuiCond.Always);
+            }
+
+            this.expRuneMapShownLast = wantMap;
             const ImGuiWindowFlags flags = ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoFocusOnAppearing;
             if (!ImGui.Begin(this.Loc.Title("exp.order_title", "Monolith order", "RunecraftRuneOrder"), flags))
             {
@@ -266,7 +283,22 @@ namespace RunecraftHelper
                 return;
             }
 
+            this.expRuneWinPos = ImGui.GetWindowPos();
+            this.expRuneWinPosKnown = true;
             bool edit = this.expRuneCustom;
+
+            // Customizing: the monolith mini-map on the LEFT of the list (RuneMap.cs). It draws from last frame's
+            // stop sequence -- the list below renumbers after it -- which is invisible at 60 fps.
+            bool mapShown = edit;
+            if (mapShown)
+            {
+                ImGui.BeginGroup();
+                this.DrawExpRuneMap(views);
+                ImGui.EndGroup();
+                ImGui.SameLine(0f, ExpRuneMapGap);
+                ImGui.BeginGroup();
+            }
+
             ImGui.TextDisabled(edit
                 ? this.L("exp.order_hint_edit", "Drag the number to reorder. Tick = visit, ● = finale (last).")
                 : this.L("exp.order_hint", "Planned detonation order. Customize to set your own."));
@@ -278,7 +310,11 @@ namespace RunecraftHelper
             Dictionary<long, int> charges = new();
             int needTotal = -1;
             long lastStop = 0;   // the last stop of the order shown = its finale
-            if (ImGui.BeginTable("##runeorder", 5, tf))
+            // Explicit outer width: a table left to fill the available width feeds the window's own width back
+            // into its content size, and an auto-resizing window then shrinks only a little each frame (the
+            // slow narrowing after Reset).
+            float tableW = 34f + 24f + 230f + 34f + 56f + (5 * 2 * ImGui.GetStyle().CellPadding.X) + 2f;
+            if (ImGui.BeginTable("##runeorder", 5, tf, new Vector2(tableW, 0f)))
             {
                 ImGui.TableSetupColumn("#", ImGuiTableColumnFlags.WidthFixed, 34f);
                 ImGui.TableSetupColumn("sockets", ImGuiTableColumnFlags.WidthFixed, 24f);
@@ -301,6 +337,8 @@ namespace RunecraftHelper
                 var stops = new List<long>(this.expRuneStopNo.Keys);
                 stops.Sort((a, b) => this.expRuneStopNo[a].CompareTo(this.expRuneStopNo[b]));
                 charges = this.ExpRuneChargesAlong(stops);
+                this.expRuneStopSeq.Clear();
+                this.expRuneStopSeq.AddRange(stops);
                 if (stops.Count > 0 && charges.TryGetValue(stops[^1], out var lastNeed)) needTotal = lastNeed;
                 if (stops.Count > 0) lastStop = stops[^1];
 
@@ -481,7 +519,7 @@ namespace RunecraftHelper
             ImGui.Separator();
             if (!edit)
             {
-                if (ImGui.Button(this.L("exp.order_customize", "Customize"), new Vector2(-1f, 0f)))
+                if (ImGui.Button(this.L("exp.order_customize", "Customize"), new Vector2(tableW, 0f)))
                 {
                     this.expRuneOrder.Clear();
                     this.expRuneOrder.AddRange(rows);
@@ -497,7 +535,7 @@ namespace RunecraftHelper
                 foreach (var k in views.Keys)
                     if (!this.expRuneOrder.Contains(k)) this.expRuneOrder.Add(k);
 
-                float w = ImGui.GetContentRegionAvail().X;
+                float w = tableW;
                 float resetW = ImGui.CalcTextSize(this.L("exp.order_reset", "Reset")).X + 16f;
                 var runSize = new Vector2(Math.Max(60f, w - resetW - ImGui.GetStyle().ItemSpacing.X), ImGui.GetFrameHeight() + 6f);
                 if (this.expComputing)
@@ -534,6 +572,7 @@ namespace RunecraftHelper
                     ImGui.SetTooltip(this.L("exp.order_reset_hint", "Drop your list and let the planner order the monoliths again"));
             }
 
+            if (mapShown) ImGui.EndGroup();
             ImGui.End();
         }
     }

@@ -397,8 +397,8 @@ namespace RunecraftHelper
                 this.DrawExpStrategyCombo(this.L("exp.strategy", "Strategy"), false);
                 ImGui.TextDisabled(this.L("exp.strategy_hint2",
                     "Monoliths: reward price only. Runes: only the runes a monolith spreads,\n" +
-                    "scored in points. Chaos chest rush (Grand only):\n" +
-                    "\"Currency (rare)\" chests, plus monoliths worth at least 1 Divine."));
+                    "scored in points. Chest rush (Grand only):\n" +
+                    "\"Currency (rare)\", Weapons and Armour chests, plus monoliths worth at least 1 Divine."));
 
                 if (this.Settings.ExpStrategy == ExpStrategy.Auto)
                     this.DrawExpAutoConditions();

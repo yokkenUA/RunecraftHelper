@@ -533,9 +533,24 @@ namespace RunecraftHelper
             v.ChainBestRecipeId = string.Empty;
             v.BestCombined = v.Best;
             v.ExpectedWaves = this.RuneChainExpectedWaves(v);
-            // Monoliths / Chaos chest rush leave runes out: the best recipe is simply the priciest reward.
-            if (!this.ExpStrategyUsesRunes() || v.GlowSockets.Count == 0 || v.Offered.Count == 0) return;
+            v.ChainRuneEx = 0.0;
+            if (v.GlowSockets.Count == 0 || v.Offered.Count == 0) return;
             if (!RuneChainHighlightActive(v)) return;   // mode 0/3 render no frame ⇒ no chain value
+
+            // The best rune value alone, whatever the strategy: the planner cache keeps it, so a switch to Runes
+            // re-values monoliths out of the bubble at once instead of reading them as runeless until the
+            // player walks past (live 2026-12-29: rush -> Runes + Run kept a rune-less plan).
+            if (this.Settings.RuneChainEnabled)
+                foreach (var rec in v.Offered)
+                {
+                    var r0 = this.RuneChainPropagatedRune(v, rec);
+                    if (string.IsNullOrEmpty(r0) || this.RuneIgnored(r0)) continue;
+                    double c0 = this.RuneChainEx(r0, rec.size, v.RunesEmpowered, v.EntityId);
+                    if (c0 > v.ChainRuneEx) v.ChainRuneEx = c0;
+                }
+
+            // Monoliths / Chest rush leave runes out: the best recipe is simply the priciest reward.
+            if (!this.ExpStrategyUsesRunes()) return;
 
             // Runes strategy: the reward is ignored, so the "joint" best is the best rune alone.
             bool withReward = this.ExpStrategyUsesReward();
