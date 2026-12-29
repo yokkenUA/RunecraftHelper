@@ -70,7 +70,7 @@
   "exp.map_det": "Detonador",
   "exp.map_tip_sockets": "{0} engarces",
   "exp.map_tip_ctl": "Clic: visitar sí/no · Clic derecho: final",
-  "exp.map_hint": "Arrastra una línea de la ruta sobre un monolito para pasar por él ahí. Arrastra un monolito sobre una línea para moverlo ahí.\nClic: visitar sí/no. Clic derecho: final (último).",
+  "exp.map_hint": "Arrastra una línea de la ruta sobre un monolito para pasar por él ahí. Arrastra un monolito sobre una línea para moverlo ahí.\nClic: visitar sí/no. Clic derecho: final (último). Rueda: zoom. Arrastrar espacio vacío: desplazar. Doble clic: ajustar.",
   "exp.order_missed": "No alcanzado: sin cargas",
   "exp.order_no_rune": "sin runa",
   "exp.order_locked": "(bloqueado)",

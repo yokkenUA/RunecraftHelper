@@ -24,6 +24,12 @@ namespace RunecraftHelper
         private long expMapDragNode;     // kind 2: the monolith
         private Vector2 expMapPressPos;
 
+        // View: zoom 1 = the whole encounter fits; pan in screen px. Wheel zooms about the cursor, dragging empty
+        // space (or the middle button) pans, double-click on empty space fits again. Reset on a new area.
+        private float expMapZoom = 1f;
+        private Vector2 expMapPan;
+        private string expMapViewArea = string.Empty;
+
         // Walkable backdrop: grid cells sampled on a stride, rebuilt only when the framed area changes.
         private readonly List<Vector2> expMapBg = new();
         private string expMapBgSig = string.Empty;
@@ -134,15 +140,41 @@ namespace RunecraftHelper
             var span = Vector2.Max(iMax - iMin, new Vector2(1f));
             float scale = Math.Min((size.X - (2 * pad)) / span.X, (size.Y - (2 * pad)) / span.Y);
             var origin = ImGui.GetCursorScreenPos();
-            var offset = origin + ((size - (span * scale)) * 0.5f);
-            Vector2 P(Vector2 g) => offset + ((ExpMapIso(g) - iMin) * scale);
+            var center = origin + (size * 0.5f);
+            var isoC = (iMin + iMax) * 0.5f;
+            if (this.expMapViewArea != this.expCachedAreaHash)
+            {
+                this.expMapViewArea = this.expCachedAreaHash;
+                this.expMapZoom = 1f;
+                this.expMapPan = Vector2.Zero;
+            }
 
-            ImGui.InvisibleButton("##runemap", size, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight);
+            ImGui.InvisibleButton("##runemap", size,
+                ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight | ImGuiButtonFlags.MouseButtonMiddle);
             bool hovered = ImGui.IsItemHovered();
-            bool activated = ImGui.IsItemActivated() && ImGui.IsMouseClicked(ImGuiMouseButton.Left);
+            bool itemActivated = ImGui.IsItemActivated();
+            bool activated = itemActivated && ImGui.IsMouseClicked(ImGuiMouseButton.Left);
             bool active = ImGui.IsItemActive();
             bool released = ImGui.IsItemDeactivated();
             var mouse = ImGui.GetMousePos();
+            var io = ImGui.GetIO();
+
+            // Zoom about the cursor: the point under the mouse stays put.
+            if (hovered && io.MouseWheel != 0f)
+            {
+                float z0 = this.expMapZoom;
+                float z1 = Math.Clamp(z0 * MathF.Pow(1.25f, io.MouseWheel), 1f, 16f);
+                if (z1 != z0)
+                {
+                    this.expMapPan = mouse - center - ((mouse - center - this.expMapPan) * (z1 / z0));
+                    this.expMapZoom = z1;
+                }
+            }
+
+            if (this.expMapZoom <= 1.0001f) this.expMapPan = Vector2.Zero;
+            float zs = scale * this.expMapZoom;
+            var panNow = this.expMapPan;
+            Vector2 P(Vector2 g) => center + panNow + ((ExpMapIso(g) - isoC) * zs);
 
             var dl = ImGui.GetWindowDrawList();
             dl.PushClipRect(origin, origin + size, true);
@@ -152,10 +184,12 @@ namespace RunecraftHelper
             // Walkable backdrop: the framed area plus a margin, so the monoliths do not float in a void.
             float margin = pad / Math.Max(scale, 1e-3f);
             this.ExpMapEnsureBackdrop(gMin - new Vector2(margin), gMax + new Vector2(margin));
-            float half = Math.Max(1f, this.expMapBgStride * scale * 0.55f);
+            float half = Math.Max(1f, this.expMapBgStride * zs * 0.55f);
+            var vMax = origin + size;
             foreach (var g in this.expMapBg)
             {
                 var p = P(g);
+                if (p.X < origin.X - half || p.Y < origin.Y - half || p.X > vMax.X + half || p.Y > vMax.Y + half) continue;
                 dl.AddRectFilled(p - new Vector2(half), p + new Vector2(half), 0x26FFFFFFu);
             }
 
@@ -199,10 +233,25 @@ namespace RunecraftHelper
                 this.expMapPressPos = mouse;
                 if (nodeHit != 0) { this.expMapDragKind = 2; this.expMapDragNode = nodeHit; }
                 else if (segHit >= 0) { this.expMapDragKind = 1; this.expMapDragSeg = segHit; }
-                else this.expMapDragKind = 0;
+                else this.expMapDragKind = 3;   // empty space: pan
+            }
+            else if (itemActivated && ImGui.IsMouseClicked(ImGuiMouseButton.Middle))
+            {
+                this.expMapPressPos = mouse;
+                this.expMapDragKind = 3;
             }
 
-            bool moved = Vector2.Distance(mouse, this.expMapPressPos) > 5f;
+            if (active && this.expMapDragKind == 3 && this.expMapZoom > 1.0001f) this.expMapPan += io.MouseDelta;
+
+            // Double-click on empty space: fit everything again.
+            if (hovered && nodeHit == 0 && segHit < 0 && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+            {
+                this.expMapZoom = 1f;
+                this.expMapPan = Vector2.Zero;
+            }
+
+            bool panning = this.expMapDragKind == 3;
+            bool moved = !panning && Vector2.Distance(mouse, this.expMapPressPos) > 5f;
             for (int i = 0; i < segA.Count; i++)
             {
                 bool lifted = active && moved && this.expMapDragKind == 1 && this.expMapDragSeg == i;
@@ -314,6 +363,13 @@ namespace RunecraftHelper
                 }
             }
 
+            if (this.expMapZoom > 1.0001f)
+            {
+                string zt = $"x{this.expMapZoom:0.0}";
+                var zsz = ImGui.CalcTextSize(zt);
+                dl.AddText(new Vector2(origin.X + size.X - zsz.X - 6f, origin.Y + 4f), 0xA0FFFFFFu, zt);
+            }
+
             dl.PopClipRect();
 
             // Hover: the in-game map outlines the same monolith; the tooltip lists all its runes.
@@ -385,7 +441,7 @@ namespace RunecraftHelper
             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + size.X);
             ImGui.TextDisabled(this.L("exp.map_hint",
                 "Drag a route line onto a monolith to pass through it there. Drag a monolith onto a line to move it there.\n" +
-                "Click: visit on/off. Right-click: finale (last)."));
+                "Click: visit on/off. Right-click: finale (last). Wheel: zoom. Drag empty space: pan. Double-click: fit."));
             ImGui.PopTextWrapPos();
         }
     }

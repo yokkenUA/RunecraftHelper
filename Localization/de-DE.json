@@ -70,7 +70,7 @@
   "exp.map_det": "Zünder",
   "exp.map_tip_sockets": "{0} Sockel",
   "exp.map_tip_ctl": "Klick: besuchen an/aus · Rechtsklick: Finale",
-  "exp.map_hint": "Ziehe eine Routenlinie auf einen Monolithen, um dort durch ihn zu gehen. Ziehe einen Monolithen auf eine Linie, um ihn dorthin zu verschieben.\nKlick: besuchen an/aus. Rechtsklick: Finale (zuletzt).",
+  "exp.map_hint": "Ziehe eine Routenlinie auf einen Monolithen, um dort durch ihn zu gehen. Ziehe einen Monolithen auf eine Linie, um ihn dorthin zu verschieben.\nKlick: besuchen an/aus. Rechtsklick: Finale (zuletzt). Mausrad: Zoom. Leere Fläche ziehen: verschieben. Doppelklick: einpassen.",
   "exp.order_missed": "Nicht erreicht: keine Ladungen mehr",
   "exp.order_no_rune": "keine Rune",
   "exp.order_locked": "(gesperrt)",

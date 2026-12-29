@@ -70,7 +70,7 @@
   "exp.map_det": "Detonator",
   "exp.map_tip_sockets": "{0} sockets",
   "exp.map_tip_ctl": "Click: visit on/off · Right-click: finale",
-  "exp.map_hint": "Drag a route line onto a monolith to pass through it there. Drag a monolith onto a line to move it there.\nClick: visit on/off. Right-click: finale (last).",
+  "exp.map_hint": "Drag a route line onto a monolith to pass through it there. Drag a monolith onto a line to move it there.\nClick: visit on/off. Right-click: finale (last). Wheel: zoom. Drag empty space: pan. Double-click: fit.",
   "exp.order_missed": "Not reached: out of charges",
   "exp.order_no_rune": "no rune",
   "exp.order_locked": "(locked)",

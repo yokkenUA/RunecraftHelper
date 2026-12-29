@@ -70,7 +70,7 @@
   "exp.map_det": "Détonateur",
   "exp.map_tip_sockets": "{0} châsses",
   "exp.map_tip_ctl": "Clic : visiter oui/non · Clic droit : finale",
-  "exp.map_hint": "Glisse une ligne de la route sur un monolithe pour y passer. Glisse un monolithe sur une ligne pour l'y déplacer.\nClic : visiter oui/non. Clic droit : finale (dernier).",
+  "exp.map_hint": "Glisse une ligne de la route sur un monolithe pour y passer. Glisse un monolithe sur une ligne pour l'y déplacer.\nClic : visiter oui/non. Clic droit : finale (dernier). Molette : zoom. Glisser une zone vide : déplacer. Double-clic : ajuster.",
   "exp.order_missed": "Non atteint : plus de charges",
   "exp.order_no_rune": "aucune rune",
   "exp.order_locked": "(verrouillé)",
